@@ -207,7 +207,7 @@ jobs:
 
       # Le développement : compose.yaml et compose.override.yaml. L'image est construite ici, avec son code (rien n'est monté).
       - name: Construire l'image et démarrer la base et le site
-        run: docker compose up -d --build --wait
+        run: docker compose up -d --build --wait --wait-timeout 180
 
       # Les tests PHPUnit du conteneur ont leur base (app_test), à créer et à migrer ; le site, lui, travaille sur « app », que
       # la suite e2e migre elle-même.
@@ -219,14 +219,20 @@ jobs:
       - name: Lancer les tests dans le conteneur
         run: docker compose exec -T app php bin/phpunit
 
-      # La version du pilote est celle de Chrome : « bdi detect » lit la version de Chrome installé sur le runner et télécharge
-      # le chromedriver de la même version (Chrome for Testing) dans drivers/, où la suite e2e le cherche. Une différence de
-      # version, que la CI aurait si on prenait un pilote fixe, fait échouer le démarrage de la session.
+      # Le pilote doit avoir la version majeure de Chrome. « bdi browser:google-chrome » lit la version de Google Chrome installé sur le
+      # runner et télécharge le chromedriver correspondant (Chrome for Testing) dans drivers/, où la suite e2e le cherche. Contrairement
+      # à « bdi detect », il ne regarde que Chrome (pas Firefox) et sort en erreur s'il n'installe rien. Un pilote d'une autre version
+      # ferait échouer le démarrage de la session. L'étape compare les deux versions majeures elle-même, avec un message qui dit pourquoi.
       - name: Installer le chromedriver de la version de Chrome du runner
         run: |
-          google-chrome --version
-          vendor/bin/bdi detect drivers
-          drivers/chromedriver --version
+          chrome="$(google-chrome --version)" || { echo "::error::google-chrome n'est pas installé sur ce runner : la suite e2e n'a pas de navigateur."; exit 1; }
+          echo "$chrome"
+          vendor/bin/bdi browser:google-chrome --os=linux drivers || { echo "::error::bdi n'a pas pu installer le chromedriver de $chrome (voir son message plus haut). Sans pilote, la suite e2e ne démarre pas."; exit 1; }
+          driver="$(drivers/chromedriver --version)" || { echo "::error::drivers/chromedriver ne démarre pas."; exit 1; }
+          echo "$driver"
+          chrome_major="$(printf '%s' "$chrome" | grep -oE '[0-9]+' | head -n 1)"
+          driver_major="$(printf '%s' "$driver" | grep -oE '[0-9]+' | head -n 1)"
+          [ "$chrome_major" = "$driver_major" ] || { echo "::error::Chrome $chrome_major, chromedriver $driver_major : les versions majeures diffèrent."; exit 1; }
 
       # Des navigateurs réels (Chrome lancé par Panther, un profil neuf par navigateur) contre le site du conteneur, sur 127.0.0.1:8080.
       - name: Lancer la suite de navigateurs (e2e)

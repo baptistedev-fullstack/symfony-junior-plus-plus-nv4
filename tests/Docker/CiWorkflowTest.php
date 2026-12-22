@@ -118,8 +118,8 @@ class CiWorkflowTest extends TestCase
         $order = $this->runCommands('docker');
 
         $this->assertOrder($order, 'docker compose up -d --build --wait', 'docker compose exec -T app php bin/phpunit');
-        $this->assertOrder($order, 'docker compose exec -T app php bin/phpunit', 'bdi detect drivers');
-        $this->assertOrder($order, 'bdi detect drivers', 'bin/phpunit --testsuite e2e');
+        $this->assertOrder($order, 'docker compose exec -T app php bin/phpunit', 'bdi browser:google-chrome --os=linux drivers');
+        $this->assertOrder($order, 'bdi browser:google-chrome --os=linux drivers', 'bin/phpunit --testsuite e2e');
         $this->assertOrder($order, 'bin/phpunit --testsuite e2e', 'bash tests/verifier-direct.sh');
         $this->assertSame('1', $this->workflow['jobs']['docker']['env']['PANTHER_NO_SANDBOX']);
     }

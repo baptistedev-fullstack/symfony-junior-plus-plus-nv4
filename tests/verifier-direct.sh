@@ -25,8 +25,11 @@
 #      affiché, rien n'est publié ; puis hub muet : deux autres matchs se saisissent ensemble, chacun en moins de 4 s ;
 #   8. conteneur « app » redémarré : le site et le hub reviennent, les scores sont intacts, un but est de nouveau publié.
 #
-# Chaque contrôle est affiché. Le premier écart arrête le script (code 1) avec la valeur attendue et la valeur reçue. Chaque attente
-# est bornée. À la fin, même après un échec ou Ctrl+C, il supprime ses conteneurs, ses volumes et son réseau (docker compose
+# Chaque contrôle est affiché. Le premier écart arrête le script (code 1) avec la valeur attendue et la valeur reçue. Les attentes sont
+# bornées (20 à 30 secondes pour une attente de l'étape, 30 secondes pour une requête, 180 pour le démarrage des conteneurs), sauf deux :
+# la construction de l'image (docker compose build), qui ne l'est que par la durée du job de la CI, et la reprise des saisies de l'étape 5
+# (jusqu'à 80 essais de deux requêtes de 30 secondes par session, qui ne se produiraient que si le verrou ne libérait plus rien).
+# À la fin, même après un échec ou Ctrl+C, il supprime ses conteneurs, ses volumes et son réseau (docker compose
 # -p junior-plus-plus-nv4-verif --profile cle down -v), puis vérifie qu'il n'en reste rien et rien d'autre. Il dit combien de temps a
 # pris chaque phase, et lesquelles dépassent la minute.
 #
@@ -411,7 +414,7 @@ fin_phase "construction de l'image" "$phase"
 echo "OK : image construite en $((SECONDS - phase)) s"
 
 phase=$SECONDS
-dc up -d --wait database app > "$dossier/demarrage" 2>&1 || { cat "$dossier/demarrage" >&2; echec "la base et le site n'ont pas démarré."; }
+dc up -d --wait --wait-timeout 180 database app > "$dossier/demarrage" 2>&1 || { cat "$dossier/demarrage" >&2; echec "la base et le site n'ont pas démarré."; }
 echo "OK : base et site démarrés en $((SECONDS - phase)) s, projet « $projet », site sur $site"
 
 dc exec -T app php bin/console doctrine:migrations:migrate --no-interaction > "$dossier/migrations" 2>&1 \
@@ -613,21 +616,30 @@ until grep -q TENU "$dossier/verrou"; do
   [ $((SECONDS - depart)) -lt 20 ] || echec "le verrou du match $racing n'a pas été pris" "reçu : $(cat "$dossier/verrou")"
   sleep 0.1
 done
-connexions_base() {
-  sql "SELECT count(*) FROM pg_stat_activity WHERE datname = 'app' AND client_addr IS NOT NULL"
+# Lit le nombre de connexions des applications à la base dans $connexions. Pas de $(...) : un échec de psql, ou une réponse qui n'est
+# pas un nombre, arrête le script (dans un sous-shell, « echec » ne ferait que sortir de lui, et l'attente se terminerait comme réussie).
+lire_connexions() {
+  connexions="$(sql "SELECT count(*) FROM pg_stat_activity WHERE datname = 'app' AND client_addr IS NOT NULL")" ||
+    echec "le nombre de connexions à la base n'a pas pu être lu (psql a échoué)." "Voir : docker compose -p $projet logs database"
+  case "$connexions" in
+    '' | *[!0-9]*) echec "le nombre de connexions à la base n'est pas un nombre." "reçu : « $connexions »" ;;
+  esac
 }
-avant_connexions="$(connexions_base)"
+lire_connexions
+avant_connexions=$connexions
 curl --silent --show-error --max-time 60 --parallel --parallel-immediate --parallel-max 10 --config "$dossier/dix.conf" > "$dossier/dix.sortie" 2>&1 &
 curl_dix=$!
 pids="$pids $curl_dix"
 depart=$SECONDS
-while [ "$(connexions_base)" -lt $((avant_connexions + 10)) ]; do
+lire_connexions
+while [ "$connexions" -lt $((avant_connexions + 10)) ]; do
   [ $((SECONDS - depart)) -lt 20 ] || echec "les dix requêtes en attente du verrou" "attendu : dix connexions à la base (dix requêtes passées en même temps dans PHP, donc dix fils FrankenPHP libres)" \
-    "reçu    : $(($(connexions_base) - avant_connexions))" "Si #[Lock] manque sur RefereeController::apply(), aucune requête n'attend : elles passent toutes tout de suite." \
+    "reçu    : $((connexions - avant_connexions))" "Si #[Lock] manque sur RefereeController::apply(), aucune requête n'attend : elles passent toutes tout de suite." \
     "Voir : docker compose -p $projet logs app"
   sleep 0.2
+  lire_connexions
 done
-echo "OK : dix requêtes sont dans PHP en même temps, en attente du verrou ($(($(connexions_base) - avant_connexions)) connexions à la base de plus)"
+echo "OK : dix requêtes sont dans PHP en même temps, en attente du verrou ($((connexions - avant_connexions)) connexions à la base de plus)"
 # Tant que le verrou est tenu, aucune ne répond.
 for session in $sessions; do
   [ ! -s "$dossier/dix-$session" ] || echec "réponse de $session à la saisie, verrou tenu" "attendu : aucune (la saisie attend le verrou)" "reçu    : $(head -n 1 "$dossier/dix-$session")" \
@@ -822,26 +834,39 @@ saisir "$dossier/karim" "$lyon" but-domicile "$version_vue" "$jeton_score"
 verifier "saisie de Karim avec soixante abonnés : réponse" "303 /arbitre/matchs/$lyon" "$statut $(emplacement)"
 moins_de "$duree_saisie" 1 || echec "durée de la saisie avec soixante abonnés" "attendu : moins de 1 seconde" "reçu    : $duree_saisie secondes"
 echo "OK : saisie en $duree_saisie s"
+# Chaque abonné attend ses messages : un seul, le score public, pour les quarante anonymes ; deux, le score puis le panneau, pour les
+# vingt arbitres (le score part avant le panneau : un arbitre qui a le premier n'a pas forcément le second).
 depart=$SECONDS
 while :; do
   recus=0
   for numero in $(seq 1 60); do
-    if grep -q "^id:" "$dossier/soixante-$numero.flux" 2> /dev/null; then recus=$((recus + 1)); fi
+    attendus=1
+    [ "$numero" -le 40 ] || attendus=2
+    if [ "$(grep -c '^id:' "$dossier/soixante-$numero.flux" 2> /dev/null)" -ge "$attendus" ]; then recus=$((recus + 1)); fi
   done
   [ "$recus" -lt 60 ] || break
-  [ $((SECONDS - depart)) -lt 15 ] || echec "abonnés ayant reçu le but" "attendu : 60 en moins de 15 secondes" "reçu    : $recus"
+  [ $((SECONDS - depart)) -lt 15 ] || echec "abonnés ayant reçu leurs messages" "attendu : 60 (le score pour les anonymes, le score et le panneau pour les arbitres) en moins de 15 secondes" "reçu    : $recus"
   sleep 0.2
 done
-echo "OK : les soixante abonnés ont reçu le message (délai : $((SECONDS - depart)) s)"
+echo "OK : les soixante abonnés ont reçu leurs messages (délai : $((SECONDS - depart)) s)"
+# Une absence ne se lit qu'après un témoin : les quarante anonymes ont bien reçu le score (ci-dessus), et on leur laisse encore un peu de
+# temps pour recevoir ce qu'ils ne devraient pas avoir (le panneau, le nom d'un arbitre).
+sleep 2
 for numero in $(seq 41 60); do
+  [ "$(grep -c '^id:' "$dossier/soixante-$numero.flux")" = 2 ] || echec "abonné arbitre $numero" "attendu : deux messages (le score et le panneau)" "reçu    : $(cat "$dossier/soixante-$numero.flux")"
   grep -qF 'Karim Benali' "$dossier/soixante-$numero.flux" || echec "abonné arbitre $numero" "attendu : le panneau, avec le journal" "reçu    : $(cat "$dossier/soixante-$numero.flux")"
 done
 for numero in $(seq 1 40); do
+  [ "$(grep -c '^id:' "$dossier/soixante-$numero.flux")" = 1 ] || echec "abonné anonyme $numero" "attendu : un seul message (le score public)" "reçu    : $(cat "$dossier/soixante-$numero.flux")"
   grep -qF 'Karim' "$dossier/soixante-$numero.flux" && echec "abonné anonyme $numero" "attendu : aucun nom d'arbitre" "reçu    : le nom de Karim"
 done
 echo "OK : les vingt arbitres ont le journal, les quarante anonymes n'ont pas le nom de l'arbitre"
 # Rien n'a échoué côté serveur : aucune publication impossible dans le journal du site.
-verifier "publications impossibles dans le journal du site (hors étape 7)" 0 "$(dc logs --no-color --no-log-prefix app 2>&1 | grep -c 'Publication Mercure impossible')"
+# Le journal est lu dans une variable : si « docker compose logs » échoue, le script s'arrête (dans un tube, grep -c compterait 0 ligne),
+# et le journal doit contenir une ligne connue (l'accès de la saisie de cette étape), sinon « 0 » voudrait dire « journal vide ».
+journal_site="$(dc logs --no-color --no-log-prefix app 2>&1)" || echec "le journal du site n'a pas pu être lu (docker compose logs a échoué)." "$journal_site"
+printf '%s\n' "$journal_site" | grep -q "\"uri\":\"/arbitre/matchs/$lyon/but-domicile\"" || echec "journal du site" "attendu : l'accès de la saisie de cette étape (/arbitre/matchs/$lyon/but-domicile)" "reçu    : $(printf '%s\n' "$journal_site" | tail -n 5)"
+verifier "publications impossibles dans le journal du site (hors étape 7)" 0 "$(printf '%s\n' "$journal_site" | grep -c 'Publication Mercure impossible')"
 arreter_arriere_plan
 fin_phase "étape 6" "$phase"
 fi
@@ -851,7 +876,7 @@ if etape_jouee 7; then
 phase=$SECONDS
 echo "== 7. Le hub refuse la clé de l'application, puis ne répond plus =="
 # Une seconde application (même image, même base) publie dans le hub de la première, avec une autre clé.
-dc --profile cle up -d --wait app-cle > "$dossier/demarrage" 2>&1 || { cat "$dossier/demarrage" >&2; echec "l'application à la mauvaise clé n'a pas démarré."; }
+dc --profile cle up -d --wait --wait-timeout 180 app-cle > "$dossier/demarrage" 2>&1 || { cat "$dossier/demarrage" >&2; echec "l'application à la mauvaise clé n'a pas démarré."; }
 port_cle="$(dc --profile cle port app-cle 80)" || echec "le port de l'application à la mauvaise clé est introuvable."
 site_cle="http://${port_cle/0.0.0.0/127.0.0.1}"
 site_principal="$site"

@@ -31,6 +31,19 @@ class MercureConfigTest extends KernelTestCase
         parent::tearDown();
     }
 
+    public function testPhpunitAndDotenvTestAgreeOnThePublicUrlOfTheHub(): void
+    {
+        // Sous PHPUnit, seule la valeur de phpunit.dist.xml compte ; .env.test sert aux commandes hors PHPUnit. Elles ne doivent pas diverger.
+        $phpunit = new \SimpleXMLElement((string) file_get_contents(self::ROOT.'/phpunit.dist.xml'));
+        $forced = $phpunit->xpath('//env[@name="MERCURE_PUBLIC_URL"]');
+        $this->assertIsArray($forced);
+        $this->assertCount(1, $forced);
+        $this->assertSame('true', (string) $forced[0]['force']);
+        $dotenv = (new Dotenv())->parse((string) file_get_contents(self::ROOT.'/.env.test'));
+
+        $this->assertSame((string) $forced[0]['value'], $dotenv['MERCURE_PUBLIC_URL']);
+    }
+
     public function testThePublicationHubIsTheHttpHubNeverTheFrankenPhpOne(): void
     {
         self::bootKernel();
