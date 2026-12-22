@@ -17,6 +17,8 @@ import { Renewal } from '../live/renewal.js';
  * après une reconnexion il attend 1 s. Un échec se rejoue seulement si le flux est ouvert : après 1 s si c'est le premier échec
  * d'une première connexion, sinon après 2 s, puis 4, 8 et 15 s (50 à 100 % de chaque délai : les pages ne repartent pas ensemble).
  * Le filet lance un rattrapage toutes les resyncEvery ms si la page est visible.
+ * La copie que Turbo garde de la page (turbo:before-cache) n'a ni état, ni texte d'état, ni « connected », ni message de session : montrée
+ * au retour arrière, elle ne dit jamais « En direct » ; le contrôleur de la page montrée repart de connecting.
  */
 const TEXTS = {
     connecting: 'Connexion en cours…',
@@ -70,21 +72,8 @@ export default class extends Controller {
         document.addEventListener('turbo:before-stream-render', this.guard);
         this.onVisibility = () => this.visibilityChanged();
         document.addEventListener('visibilitychange', this.onVisibility);
-
-        // Une page montrée par le retour arrière sort de la copie gardée par Turbo, avec l'état et l'attribut « connected » du moment
-        // où elle a été quittée. Le serveur n'écrit jamais data-live-state : s'il est là, ils sont périmés.
-        if (this.element.hasAttribute('data-live-state')) {
-            // Sur la page de l'arbitre, la copie porte un cookie peut-être périmé : un nouveau chargement, tout de suite.
-            if (this.renewAfterValue > 0) {
-                this.gone = true;
-                Turbo.visit(window.location.href, { action: 'replace' });
-
-                return;
-            }
-            // Ailleurs, on retire ce qui est périmé : si le flux est vraiment ouvert, la source remet « connected » aussitôt.
-            this.source?.removeAttribute('connected');
-            this.hideNotice();
-        }
+        this.beforeCache = () => this.cleanForCache();
+        document.addEventListener('turbo:before-cache', this.beforeCache);
 
         this.scheduleResync();
 
@@ -124,6 +113,7 @@ export default class extends Controller {
         this.gone = true;
         document.removeEventListener('turbo:before-stream-render', this.guard);
         document.removeEventListener('visibilitychange', this.onVisibility);
+        document.removeEventListener('turbo:before-cache', this.beforeCache);
         this.observer?.disconnect();
         this.observer = null;
         clearTimeout(this.giveUpTimer);
@@ -132,7 +122,7 @@ export default class extends Controller {
         this.cancelAttempts();
         this.renewal?.stop();
         this.renewal = null;
-        // Turbo a déjà pris sa copie de la page : ce retrait ne sert qu'à un élément reconnecté, qui doit repartir à neuf.
+        // Un élément reconnecté (la page garde le même élément) doit repartir à neuf, sans l'état de sa connexion précédente.
         this.element.removeAttribute('data-live-state');
     }
 
@@ -267,10 +257,10 @@ export default class extends Controller {
             } else {
                 this.hideNotice();
             }
+            // Turbo rend les fragments un peu plus tard (renderPromise de chaque élément <turbo-stream>) : « En direct » ne s'écrit
+            // qu'après, sinon l'ancien score resterait un instant sous ce texte.
             Turbo.renderStreamMessage(outcome.fragments);
-            // Turbo rend les fragments à l'affichage suivant : « En direct » ne s'écrit qu'après, sinon l'ancien score resterait un
-            // instant sous ce texte.
-            await nextRender();
+            await Promise.allSettled(Array.from(document.querySelectorAll('turbo-stream'), (stream) => stream.renderPromise));
             if (this.gone) {
                 return;
             }
@@ -369,6 +359,20 @@ export default class extends Controller {
         }
     }
 
+    // --- La copie que Turbo garde de la page (retour arrière, aperçu avant une page déjà visitée). Turbo envoie « turbo:before-cache » juste
+    // avant de la cloner : elle ne doit rien dire de l'état de la connexion, qui sera périmé quand elle sera montrée. Le contrôleur de la
+    // page montrée écrira lui-même son état au rattrapage.
+    cleanForCache() {
+        this.observer?.disconnect();
+        this.observer = null;
+        this.source?.removeAttribute('connected');
+        this.element.removeAttribute('data-live-state');
+        if (this.hasStatusTarget) {
+            this.statusTarget.replaceChildren();
+        }
+        this.hideNotice();
+    }
+
     // --- Ce que la page dit.
     setState(state) {
         if (state !== this.state) {
@@ -422,12 +426,6 @@ export default class extends Controller {
             this.sessionTarget.replaceChildren();
         }
     }
-}
-
-// Résolu après le rendu des fragments que Turbo vient de recevoir (son rendu se fait à l'affichage suivant, ou au tour suivant si la page
-// est cachée : l'affichage est alors suspendu).
-function nextRender() {
-    return new Promise((resolve) => (document.hidden ? setTimeout(resolve, 0) : requestAnimationFrame(() => resolve())));
 }
 
 // Le numéro de version d'un élément (un fragment ou la cible qu'il remplace) ; null s'il n'en a pas ou s'il n'est pas un nombre entier.
