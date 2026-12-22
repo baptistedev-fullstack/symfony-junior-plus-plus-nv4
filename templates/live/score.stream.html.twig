@@ -1,0 +1,6 @@
+{# Le score d'un match, envoyé à tout le monde. Rien ici ne parle d'un arbitre : c'est le fragment public « game/_score », tel quel. #}
+<turbo-stream action="replace" method="morph" target="score-{{ game.id }}" data-version="{{ game.version }}">
+    <template>
+        {{ include('game/_score.html.twig') }}
+    </template>
+</turbo-stream>

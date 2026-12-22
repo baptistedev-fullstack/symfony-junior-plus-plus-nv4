@@ -7,6 +7,10 @@
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+    # La publication d'une saisie se fait sous le verrou du match. Le client HTTP du hub (http_client.yaml) coupe un message qui
+    # ne répond plus au bout de « timeout » ; « max_duration » est le temps TOTAL des deux messages d'une saisie (voir HubBudget).
+    app.mercure.timeout: 2.0
+    app.mercure.max_duration: 3.0
 
 services:
     # default configuration for services in *this* file
@@ -33,3 +37,17 @@ when@test:
         App\Game\Scorekeeper:
             autowire: true
             public: true
+
+        # Aucun test PHPUnit n'appelle le vrai hub : l'application publie par le MockHub du composant, qui passe chaque message
+        # à HubProbe. Il prend la place de HubInterface (le hub réel, « mercure.hub.default », reste défini : SlowHubTest et
+        # MercureConfigTest le lisent).
+        App\Tests\Support\HubProbe: ~
+        Symfony\Component\Mercure\MockHub:
+            public: true
+            arguments:
+                $url: 'http://hub.test/.well-known/mercure'
+                $jwtProvider: !service
+                    class: Symfony\Component\Mercure\Jwt\StaticTokenProvider
+                    arguments: ['test.jwt.not-a-secret']
+                $publisher: ['@App\Tests\Support\HubProbe', 'publish']
+        Symfony\Component\Mercure\HubInterface: '@Symfony\Component\Mercure\MockHub'

@@ -6,6 +6,7 @@ use App\Entity\Game;
 use App\Game\ScoreAction;
 use App\Game\Scorekeeper;
 use App\Game\ScoreRefused;
+use App\Live\LivePublisher;
 use App\Repository\GameRepository;
 use App\Repository\ScoreEntryRepository;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -36,11 +37,12 @@ final class RefereeController extends AbstractController
 
     /**
      * Le verrou du match est pris avant la résolution des arguments, et tenu jusqu'à la fin de la requête : deux saisies
-     * du même match passent l'une après l'autre. Il ne protège pas d'un écran périmé : c'est le rôle de la version.
+     * du même match passent l'une après l'autre, ET leurs messages partent dans l'ordre des versions (la publication se fait
+     * sous le verrou). Il ne protège pas d'un écran périmé : c'est le rôle de la version.
      */
     #[Route('/arbitre/matchs/{id}/{action}', name: 'app_referee_action', requirements: ['id' => self::ID], methods: ['POST'])]
     #[Lock('scores-game-{id}', blocking: true)]
-    public function apply(string $id, ScoreAction $action, Request $request, GameRepository $games, Scorekeeper $scorekeeper): RedirectResponse
+    public function apply(string $id, ScoreAction $action, Request $request, GameRepository $games, Scorekeeper $scorekeeper, LivePublisher $publisher): RedirectResponse
     {
         $gameId = (int) $id;
         if ($gameId > Game::MAX_ID || 0 === $games->count(['id' => $gameId])) {
@@ -61,6 +63,10 @@ final class RefereeController extends AbstractController
                 $entry->getHomeScoreAfter(),
                 $entry->getAwayScoreAfter(),
             ));
+            // Après l'enregistrement : le score est déjà en base quand le hub le reçoit. Un refus ne publie rien.
+            if (!$publisher->publish($entry->getGame())) {
+                $this->addFlash('warning', 'Score enregistré, mais les spectateurs n\'ont pas pu être prévenus.');
+            }
         } catch (ScoreRefused $refused) {
             // Après une course perdue, l'EntityManager est fermé : on ne fait rien d'autre que rediriger.
             $this->addFlash('error', $refused->getMessage());

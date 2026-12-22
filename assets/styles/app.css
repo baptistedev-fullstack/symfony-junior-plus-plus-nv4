@@ -14,6 +14,8 @@
     --err-bg: #fde8e8;
     --err-line: #9b1c1c;
     --live: #9b1c1c;
+    --warn-bg: #fff3d6;
+    --warn-line: #8a5a00;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -79,6 +81,7 @@ input {
 .flash, .form-errors { border-left: 4px solid var(--err-line); background: var(--err-bg); padding: .6rem .9rem; border-radius: .3rem; }
 .flash { margin: .5rem 0; }
 .flash-success { border-left-color: var(--ok-line); background: var(--ok-bg); }
+.flash-warning { border-left-color: var(--warn-line); background: var(--warn-bg); }
 .form-errors { margin: 0 0 1rem; list-style: none; }
 .error-label { font-weight: 700; color: var(--err-line); }
 

@@ -1,0 +1,73 @@
+# Configuration du serveur de l'image : FrankenPHP (Caddy) sert l'application ET le hub Mercure, dans le même processus.
+# Il n'y a donc ni conteneur Mercure, ni port de plus. L'image le copie dans /etc/frankenphp/Caddyfile.
+#
+# Ce fichier part de celui de l'image dunglas/frankenphp. Gardé tel quel parce qu'il est utile :
+#   - le masquage du paramètre « authorization » dans les journaux (voir « log » plus bas) : un navigateur peut passer son
+#     jeton Mercure dans l'adresse, et un jeton écrit dans un journal est un jeton volé ;
+#   - l'exclusion du flux Mercure de la compression (voir « encode » plus bas) ;
+#   - skip_install_trust : le conteneur ne touche pas aux certificats de la machine.
+# Retiré parce que sans objet ici : le dossier Caddyfile.d, les variables CADDY_GLOBAL_OPTIONS, CADDY_EXTRA_CONFIG et
+# CADDY_SERVER_EXTRA_DIRECTIVES, et vulcain. Ajouté : le bloc « mercure ».
+#
+# Les valeurs secrètes ne sont jamais écrites ici : elles viennent de l'environnement du conteneur (compose.yaml), qui est
+# aussi ce que lit Symfony. {$NOM} est remplacé quand le fichier est lu ; {env.NOM} est lu quand le serveur tourne.
+# Le module Mercure ne développe pas {env.NOM} pour l'émetteur ni pour le nom du cookie (essayé : « untrusted issuer
+# "{env.MERCURE_JWT_ISSUER}" », le hub comparait le texte tel quel) : ces deux-là prennent {$NOM}. Il le fait pour les clés.
+
+{
+	skip_install_trust
+	# L'API d'administration de Caddy n'est pas utilisée : on ne l'expose pas.
+	admin off
+
+	frankenphp
+}
+
+# « :80 » par défaut (variable SERVER_NAME de l'image) : HTTP simple, pour n'importe quel nom de domaine.
+{$SERVER_NAME:localhost} {
+	# Les journaux d'accès vont sur la sortie d'erreur, au format JSON. Le jeton d'un abonné peut être dans l'adresse
+	# (« ?authorization=… ») : il est remplacé par REDACTED avant l'écriture.
+	log {
+		format filter {
+			request>uri query {
+				replace authorization REDACTED
+			}
+		}
+	}
+
+	root {$SERVER_ROOT:public/}
+
+	# Un flux compressé coûte de la mémoire par abonné et ouvre la voie aux attaques de type BREACH :
+	# tout est compressé, sauf le flux Mercure.
+	@compressible not path /.well-known/mercure
+	encode @compressible zstd br gzip
+
+	mercure {
+		# L'émetteur (iss) que doivent porter les jetons. Le hub refuse un jeton d'un autre émetteur. Symfony écrit la même
+		# valeur dans ses jetons (MERCURE_JWT_ISSUER, voir config/packages/mercure.yaml).
+		issuer {$MERCURE_JWT_ISSUER} {
+			# Qui peut PUBLIER : un jeton signé avec cette clé. Seule l'application la connaît.
+			publisher {
+				jwt {env.MERCURE_JWT_SECRET} HS256
+			}
+			# Qui peut S'ABONNER à un sujet privé : un jeton signé avec la même clé, que Symfony pose dans un cookie.
+			# Un jeton d'abonné n'a aucun droit de publier : le hub répond 403 (essayé avec le vrai hub, voir le rapport).
+			subscriber {
+				jwt {env.MERCURE_JWT_SECRET} HS256
+			}
+		}
+
+		# Le public (sans cookie) peut s'abonner aux sujets publics : c'est voulu, ce sont les scores. Un sujet privé ne
+		# lui envoie rien. Sans cette ligne, il faudrait un jeton pour voir un score.
+		anonymous
+
+		# Le nom du cookie qui porte le jeton de l'arbitre. Il DOIT être le même que celui que Symfony lit (MERCURE_COOKIE_NAME) :
+		# si les deux diffèrent, le hub ne voit pas le cookie, ne dit rien, et traite l'arbitre en anonyme. En HTTP, un
+		# navigateur refuse le préfixe « __Secure- » : « mercure_access_token » ; en HTTPS : « __Secure-mercure_access_token ».
+		cookie_name {$MERCURE_COOKIE_NAME}
+
+		# Volontairement absents : « subscriptions » (l'API qui liste les abonnés d'un sujet) et l'interface de démonstration.
+		# Ni l'une ni l'autre n'est utile ici, et la première donnerait des informations à ceux qui s'y abonnent.
+	}
+
+	php_server
+}

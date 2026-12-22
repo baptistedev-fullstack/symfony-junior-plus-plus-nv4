@@ -1,4 +1,6 @@
-# Chargé automatiquement par « docker compose » : le développement.
+# Chargé automatiquement par « docker compose » : le développement. Il ne touche pas à « app » : l'image tourne sous l'utilisateur
+# « app », sans privilège, même ici, avec le code de l'image (aucun dossier monté). Après un changement de code :
+# docker compose up -d --build.
 services:
 ###> doctrine/doctrine-bundle ###
   database:

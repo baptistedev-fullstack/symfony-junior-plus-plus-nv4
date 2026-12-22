@@ -1,9 +1,21 @@
 mercure:
     hubs:
         default:
-            url: '%env(default::MERCURE_URL)%'
-            public_url: '%env(default::MERCURE_PUBLIC_URL)%'
+            # L'adresse par laquelle l'application publie (depuis le conteneur : le hub est dans le même processus que le site).
+            # Jamais « default::MERCURE_URL » : une adresse vide ferait choisir en silence FrankenPhpHub (@experimental), qui ne
+            # passe pas par HTTP. Une variable absente est ici une erreur, et tests/Config/MercureConfigTest.php attrape une valeur vide.
+            url: '%env(MERCURE_URL)%'
+            # L'adresse par laquelle le navigateur s'abonne.
+            public_url: '%env(MERCURE_PUBLIC_URL)%'
+            # Délai d'inactivité de 2 s, durée maximale de 3 s pour les deux messages ensemble : voir config/packages/http_client.yaml
+            # et src/Live/BudgetedHttpClient.php.
+            http_client: App\Live\BudgetedHttpClient
+            # Le nom du cookie qui porte le jeton de l'arbitre, lu à l'exécution. Le Caddyfile lit la même variable : s'ils diffèrent,
+            # le hub ne voit pas le cookie, ne dit rien, et traite l'arbitre en anonyme.
+            # En HTTP : mercure_access_token ; en HTTPS : __Secure-mercure_access_token (un navigateur refuse ce préfixe en HTTP).
+            cookie_name: '%env(MERCURE_COOKIE_NAME)%'
             jwt:
+                # La même clé et le même émetteur que dans le Caddyfile ({env.MERCURE_JWT_SECRET}, {env.MERCURE_JWT_ISSUER}).
                 secret: '%env(MERCURE_JWT_SECRET)%'
                 publish: '*'
                 claims:

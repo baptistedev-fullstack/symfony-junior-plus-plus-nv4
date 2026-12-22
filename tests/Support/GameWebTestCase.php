@@ -25,6 +25,8 @@ abstract class GameWebTestCase extends WebTestCase
     protected function setUp(): void
     {
         self::mockTime('2027-01-09 12:00:00 UTC');
+        // Le hub de test garde son état entre deux requêtes (le noyau redémarre) : chaque test repart de zéro.
+        HubProbe::reset();
         $this->client = static::createClient();
         $this->entityManager = static::getContainer()->get(EntityManagerInterface::class);
         static::getContainer()->get(AppFixtures::class)->load($this->entityManager);

@@ -1,0 +1,24 @@
+<?php
+
+namespace App\Live;
+
+/**
+ * Les sujets Mercure. Ce sont des identifiants, pas des adresses : rien n'est jamais demandé à scores.example.
+ */
+final class GameTopics
+{
+    /** Tous les scores. Public. */
+    public const string ALL = 'https://scores.example/matchs';
+
+    /** Le score d'un match. Public. */
+    public static function game(int $id): string
+    {
+        return self::ALL.'/'.$id;
+    }
+
+    /** Le panneau de saisie d'un match, avec le nom des arbitres. PRIVÉ : réservé aux arbitres, jamais envoyé au public. */
+    public static function refereeing(int $id): string
+    {
+        return self::game($id).'/arbitrage';
+    }
+}
