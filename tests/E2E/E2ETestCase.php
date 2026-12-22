@@ -28,8 +28,8 @@ use Symfony\Component\Panther\Client;
  * PANTHER_CHROME_ARGUMENTS (arguments séparés par des espaces), PANTHER_CHROME_DRIVER_BINARY. E2E_CPU_SLOWDOWN=6 ralentit le processeur
  * de Chrome six fois, pour essayer les tests sur un poste lent.
  *
- * Les commandes Docker sont dans Compose. Si un test est interrompu (Ctrl-C), les navigateurs sont fermés et les services arrêtés par le
- * test redémarrés (extension pcntl). Sans pcntl, ou après un arrêt brutal (kill -9), relancer : docker compose start app database.
+ * Les commandes Docker sont dans Compose. Ctrl-C pendant un test : les navigateurs sont fermés et les services arrêtés par le test
+ * redémarrent (voir closeEverythingAtTheEnd()). Après SIGTERM, une erreur fatale ou kill -9, relancer : docker compose start app database.
  */
 abstract class E2ETestCase extends TestCase
 {
@@ -183,8 +183,8 @@ abstract class E2ETestCase extends TestCase
             return;
         }
         self::$cleanupRegistered = true;
-        // Une erreur fatale ou Ctrl-C ne passent pas par tearDown() : sans ceci, Chrome et chromedriver resteraient, et un service
-        // arrêté par le test resterait arrêté.
+        // Au premier signal de Ctrl-C, PHPUnit laisse finir le test, donc tearDown(). Au second, il s'arrête aussitôt : ceci prend le
+        // relais. « symfony php » transmet le signal que PHP reçoit déjà du terminal : un seul Ctrl-C en vaut alors deux.
         register_shutdown_function(static function (): void {
             foreach (self::$open as $browser) {
                 $browser->close();
@@ -197,15 +197,6 @@ abstract class E2ETestCase extends TestCase
                 }
             }
         });
-        if (\function_exists('pcntl_signal')) {
-            pcntl_async_signals(true);
-            // exit() lance les fonctions d'arrêt ci-dessus.
-            foreach ([\SIGINT, \SIGTERM] as $signal) {
-                pcntl_signal($signal, static function (): never {
-                    exit(130);
-                });
-            }
-        }
     }
 
     // --- Attendre.

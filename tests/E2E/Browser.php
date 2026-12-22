@@ -2,6 +2,7 @@
 
 namespace App\Tests\E2E;
 
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Panther\Client;
 
@@ -28,10 +29,29 @@ final class Browser
         try {
             // Ferme Chrome ET chromedriver (le gestionnaire de Panther).
             $this->client->quit();
+            (new Filesystem())->remove($this->profile);
         } catch (\Throwable) {
-            // Déjà fermé, ou planté : le profil est effacé quand même.
+            $this->removeProfileOfADyingChrome();
         }
-        (new Filesystem())->remove($this->profile);
+    }
+
+    /**
+     * Chrome est planté, ou interrompu par le même Ctrl-C que les tests : il écrit encore un instant dans son profil, qui réapparaîtrait
+     * après avoir été effacé. On recommence jusqu'à ce qu'il ne revienne plus, trois secondes au plus.
+     */
+    private function removeProfileOfADyingChrome(): void
+    {
+        for ($tries = 0; $tries < 6; ++$tries) {
+            try {
+                (new Filesystem())->remove($this->profile);
+            } catch (IOException) {
+                // Un fichier créé pendant l'effacement : le prochain tour l'enlèvera.
+            }
+            usleep(500_000);
+            if (!is_dir($this->profile)) {
+                return;
+            }
+        }
     }
 
     /** Une capture de l'onglet courant et le journal de la console, dans $folder. */
