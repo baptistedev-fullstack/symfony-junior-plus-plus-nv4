@@ -39,7 +39,7 @@ final class RefereeController extends AbstractController
      * du même match passent l'une après l'autre. Il ne protège pas d'un écran périmé : c'est le rôle de la version.
      */
     #[Route('/arbitre/matchs/{id}/{action}', name: 'app_referee_action', requirements: ['id' => self::ID], methods: ['POST'])]
-    #[Lock('game-{id}', blocking: true)]
+    #[Lock('scores-game-{id}', blocking: true)]
     public function apply(string $id, ScoreAction $action, Request $request, GameRepository $games, Scorekeeper $scorekeeper): RedirectResponse
     {
         $gameId = (int) $id;

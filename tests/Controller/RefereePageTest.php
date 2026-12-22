@@ -6,6 +6,8 @@ use App\Controller\RefereeController;
 use App\Repository\ScoreEntryRepository;
 use App\Tests\Support\GameWebTestCase;
 use Doctrine\DBAL\Connection;
+use Doctrine\ORM\Event\PreFlushEventArgs;
+use Doctrine\ORM\Events;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\HttpKernel\Attribute\Lock;
@@ -34,6 +36,8 @@ class RefereePageTest extends GameWebTestCase
         $this->assertResponseStatusCodeSame(403);
         $this->assertSelectorTextSame('h1', 'Accès refusé.');
         $this->assertSelectorTextContains('main', 'réservée aux arbitres');
+        $this->assertSelectorTextContains('main', 'connectez-vous');
+        $this->assertStringNotContainsString('rechargez', mb_strtolower((string) $this->client->getResponse()->getContent()), 'Un rechargement ne change rien à un refus de rôle.');
         $html = (string) $this->client->getResponse()->getContent();
         $this->assertSame('fr', $this->client->getCrawler()->filter('html')->attr('lang'));
         foreach (['Access Denied', 'Exception', 'Stack trace'] as $detail) {
@@ -266,6 +270,50 @@ class RefereePageTest extends GameWebTestCase
         $this->assertSame($entries + 1, $this->entryCount($id), 'Une seule ligne de journal.');
     }
 
+    public function testALostRaceThroughTheControllerIsA303WithTheRightMessageAndTheNextRequestWorks(): void
+    {
+        $id = $this->gameId('Lyon', 'Nantes');
+        $version = $this->version($id);
+        $entries = $this->entryCount($id);
+        // Comme un worker FrankenPHP : le même noyau sert les requêtes suivantes. Doctrine ferme l'EntityManager après la course perdue,
+        // et c'est le Registry qui doit en rendre un neuf (services remis à zéro au début de la requête suivante).
+        $this->client->disableReboot();
+        $this->client->loginUser($this->member('karim@example.com'));
+        $form = $this->client->request('GET', '/arbitre/matchs/'.$id)->filter('#but-domicile-'.$id)->form();
+
+        // Un collègue écrit entre la lecture du match et son enregistrement : seule la base peut refuser (version Doctrine).
+        $colleague = new class {
+            public bool $done = false;
+
+            public function preFlush(PreFlushEventArgs $args): void
+            {
+                if ($this->done) {
+                    return;
+                }
+                $this->done = true;
+                $args->getObjectManager()->getConnection()->executeStatement('UPDATE game SET away_score = away_score + 1, version = version + 1 WHERE home_team = ?', ['Lyon']);
+            }
+        };
+        $this->entityManager->getEventManager()->addEventListener(Events::preFlush, $colleague);
+
+        $this->client->submit($form);
+
+        $this->assertTrue($colleague->done, 'La course a bien eu lieu pendant l\'enregistrement.');
+        $this->assertResponseRedirects('/arbitre/matchs/'.$id, 303);
+        $crawler = $this->client->followRedirect();
+        $this->assertSelectorTextContains('.flash-error[role="alert"]', 'Le score a changé entre-temps : il est maintenant de 2 - 2. Rien n\'a été enregistré.');
+        $this->assertSame([2, 2, $version + 1], $this->scoreAndVersion($id), 'Seul le but du collègue est écrit.');
+        $this->assertSame($entries, $this->entryCount($id));
+
+        // La requête suivante, dans le même noyau : un EntityManager neuf, une saisie qui réussit.
+        $this->client->submit($crawler->filter('#but-domicile-'.$id)->form());
+        $this->assertResponseRedirects('/arbitre/matchs/'.$id, 303);
+        $this->client->followRedirect();
+        $this->assertSelectorTextContains('.flash-success', '3 - 2');
+        $this->assertSame([3, 2, $version + 2], $this->scoreAndVersion($id));
+        $this->assertSame($entries + 1, $this->entryCount($id));
+    }
+
     /**
      * @return iterable<string, array{array<string, mixed>}>
      */
@@ -334,6 +382,9 @@ class RefereePageTest extends GameWebTestCase
         $this->client->request('POST', '/arbitre/matchs/'.$id.'/but-domicile', ['version' => (string) $before[2]] + $fields, server: $server);
 
         $this->assertResponseStatusCodeSame(403);
+        // Avec un jeton sans état, recharger ne change rien : le texte nomme la vraie cause (l'origine de la requête).
+        $this->assertSelectorTextContains('main', 'autre site');
+        $this->assertStringNotContainsString('rechargez', mb_strtolower((string) $this->client->getResponse()->getContent()));
         $this->assertSame($before, $this->scoreAndVersion($id));
         $this->assertSame($entries, $this->entryCount($id));
     }
@@ -450,10 +501,10 @@ class RefereePageTest extends GameWebTestCase
 
         $this->assertCount(1, $attributes);
         $lock = $attributes[0]->newInstance();
-        $this->assertSame('game-{id}', $lock->key);
-        $this->assertTrue($lock->blocking);
+        // Préfixée : le fichier de verrou est dans le dossier temporaire de la machine, que d'autres programmes partagent.
         // Une clé en chaîne, sans expression ni fonction : le verrou est pris avant la résolution des arguments.
-        $this->assertIsString($lock->key);
+        $this->assertSame('scores-game-{id}', $lock->key);
+        $this->assertTrue($lock->blocking);
         $this->assertSame([], $lock->methods);
         $this->assertCount(0, (new \ReflectionMethod(RefereeController::class, 'show'))->getAttributes(Lock::class), 'La lecture n\'attend personne.');
     }
@@ -467,7 +518,7 @@ class RefereePageTest extends GameWebTestCase
 
         // Un autre processus tient le verrou du match pendant 1,5 s, comme une saisie en cours.
         $holder = new Process([\PHP_BINARY, '-r', \sprintf(
-            'require "vendor/autoload.php"; $lock = (new Symfony\Component\Lock\LockFactory(new Symfony\Component\Lock\Store\FlockStore()))->createLock("game-%d"); $lock->acquire(true); echo "LOCKED\n"; usleep(1500000); $lock->release();',
+            'require "vendor/autoload.php"; $lock = (new Symfony\Component\Lock\LockFactory(new Symfony\Component\Lock\Store\FlockStore()))->createLock("scores-game-%d"); $lock->acquire(true); echo "LOCKED\n"; usleep(1500000); $lock->release();',
             $id,
         )], \dirname(__DIR__, 2), timeout: 30);
         $holder->start();
@@ -495,7 +546,7 @@ class RefereePageTest extends GameWebTestCase
         $this->client->request('POST', '/arbitre/matchs/'.$id.'/but-domicile', ['version' => (string) $this->version($id), '_token' => 'csrf-token']);
 
         $holder = new Process([\PHP_BINARY, '-r', \sprintf(
-            'require "vendor/autoload.php"; $lock = (new Symfony\Component\Lock\LockFactory(new Symfony\Component\Lock\Store\FlockStore()))->createLock("game-%d"); exit($lock->acquire(false) ? 0 : 1);',
+            'require "vendor/autoload.php"; $lock = (new Symfony\Component\Lock\LockFactory(new Symfony\Component\Lock\Store\FlockStore()))->createLock("scores-game-%d"); exit($lock->acquire(false) ? 0 : 1);',
             $id,
         )], \dirname(__DIR__, 2), timeout: 30);
         $holder->run();

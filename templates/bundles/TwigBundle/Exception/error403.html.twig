@@ -4,6 +4,7 @@
 
 {% block body %}
     <h1>Accès refusé.</h1>
-    <p>Cette page, ou cette action, est réservée aux arbitres. Si vous êtes arbitre, rechargez la page de saisie, puis recommencez.</p>
+    <p>Cette page, ou cette action, est réservée aux arbitres. Si vous êtes arbitre, connectez-vous avec votre compte d'arbitre.</p>
+    <p>Si vous êtes connecté et que votre saisie est refusée, elle n'est peut-être pas partie de ce site : un onglet d'un autre site, ou une adresse différente de la page de saisie, suffit à la faire refuser. Ouvrez la page de saisie depuis l'adresse habituelle du site, puis recommencez. Si le refus se répète, prévenez la personne qui gère le site.</p>
     <p><a href="{{ path('app_game_index') }}">Revenir à la liste des matchs</a></p>
 {% endblock %}

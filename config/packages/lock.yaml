@@ -1,4 +1,9 @@
 # yaml-language-server: $schema=../schema.json
-# Le verrou de la saisie d'un match (#[Lock('game-{id}')]). « flock » suffit : un seul conteneur « app », donc un seul système de
-# fichiers. Plusieurs machines demanderaient un verrou partagé (par exemple postgresql+advisory://), car « flock » ne se partage pas.
+# Le verrou de la saisie d'un match (#[Lock('scores-game-{id}')]). « flock » suffit : un seul conteneur « app », donc un seul système
+# de fichiers. Plusieurs machines demanderaient un verrou partagé (par exemple postgresql+advisory://), car « flock » ne se partage pas.
+#
+# Avec « flock », le ttl de #[Lock] (30 s par défaut) est sans effet : le verrou n'expire jamais, il dure jusqu'à la fin de la
+# requête (ou la mort du processus). L'attente (blocking: true) n'a pas de limite non plus. Une requête qui reste bloquée en
+# tenant le verrou fait donc attendre toutes les saisies du MÊME match (les autres matchs ont leur propre verrou). La seule borne
+# est le délai de la publication Mercure (3 s au total), car la publication se fait sous le verrou.
 lock: '%env(LOCK_DSN)%'
