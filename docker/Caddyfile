@@ -11,8 +11,10 @@
 #
 # Les valeurs secrètes ne sont jamais écrites ici : elles viennent de l'environnement du conteneur (compose.yaml), qui est
 # aussi ce que lit Symfony. {$NOM} est remplacé quand le fichier est lu ; {env.NOM} est lu quand le serveur tourne.
-# Le module Mercure ne développe pas {env.NOM} pour l'émetteur ni pour le nom du cookie (essayé : « untrusted issuer
-# "{env.MERCURE_JWT_ISSUER}" », le hub comparait le texte tel quel) : ces deux-là prennent {$NOM}. Il le fait pour les clés.
+# Le module Mercure ne développe pas {env.NOM} pour l'émetteur ni pour le nom du cookie : il compare le texte tel quel (essayé :
+# avec {env.MERCURE_JWT_ISSUER}, une publication portant le vrai émetteur est refusée en 401, et seul un jeton dont l'émetteur est
+# le texte « {env.MERCURE_JWT_ISSUER} » passe ; avec {env.MERCURE_COOKIE_NAME}, le cookie n'est pas lu et l'abonné est anonyme).
+# Ces deux-là prennent donc {$NOM}. Les clés, elles, acceptent {env.NOM}.
 
 {
 	skip_install_trust
