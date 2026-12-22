@@ -16,6 +16,10 @@
         <ini name="error_reporting" value="-1" />
         <server name="APP_ENV" value="test" force="true" />
         <server name="SHELL_VERBOSITY" value="-1" />
+        <!-- Dans le conteneur, compose.yaml donne MERCURE_PUBLIC_URL en 127.0.0.1 et une variable d'environnement l'emporte sur .env.test ;
+             le client de test appelle « localhost », et le cookie de l'arbitre ne peut être posé que pour le domaine de la page. Forcée,
+             la valeur de .env.test est celle des tests, dans le conteneur comme sur la machine. -->
+        <env name="MERCURE_PUBLIC_URL" value="http://localhost/.well-known/mercure" force="true" />
     </php>
 
     <testsuites>
