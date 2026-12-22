@@ -9,7 +9,6 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Panther\Client;
-use Symfony\Component\Process\Process;
 
 /**
  * Socle des tests dans de vrais navigateurs (Chrome lancé par Panther) contre le site qui tourne dans Docker.
@@ -22,14 +21,21 @@ use Symfony\Component\Process\Process;
  * valeur Stimulus dans la page (shorten()). Les pannes viennent de Chrome (réseau coupé) ou de Docker (service arrêté).
  *
  * Chaque test dispose de ses propres navigateurs, un Chrome par visiteur : spectator(), referee(). Ils sont fermés à la fin du test,
- * réussi ou non. En cas d'échec, une capture et le journal de la console vont dans var/e2e/.
+ * réussi ou non. En cas d'échec (assertion, attente dépassée ou erreur), tearDown() écrit une capture et le journal de la console de
+ * chaque navigateur dans var/e2e/, avant de les fermer.
+ *
+ * Réglages de Chrome, avec le même sens que dans Panther : PANTHER_NO_HEADLESS, PANTHER_NO_SANDBOX (exigé par certains runners),
+ * PANTHER_CHROME_ARGUMENTS (arguments séparés par des espaces), PANTHER_CHROME_DRIVER_BINARY. E2E_CPU_SLOWDOWN=6 ralentit le processeur
+ * de Chrome six fois, pour essayer les tests sur un poste lent.
+ *
+ * Les commandes Docker sont dans Compose. Si un test est interrompu (Ctrl-C), les navigateurs sont fermés et les services arrêtés par le
+ * test redémarrés (extension pcntl). Sans pcntl, ou après un arrêt brutal (kill -9), relancer : docker compose start app database.
  */
 abstract class E2ETestCase extends TestCase
 {
     /** Le site ne doit jamais être celui d'un autre ordinateur : les tests effacent et réécrivent ses données. */
     private const array LOCAL_HOSTS = ['127.0.0.1', 'localhost'];
     private const string DEFAULT_BASE_URI = 'http://127.0.0.1:8080';
-    private const string DEFAULT_COMPOSE_PROJECT = 'junior-plus-plus-nv4';
     private const int WAIT_SECONDS = 15;
 
     /** @var array<string, true> Les vérifications qui ne changent pas d'un test à l'autre, faites une fois par lancement. */
@@ -37,39 +43,37 @@ abstract class E2ETestCase extends TestCase
     private static bool $cleanupRegistered = false;
     /** @var list<Browser> Tous les navigateurs ouverts : le filet de sécurité de register_shutdown_function() les ferme. */
     private static array $open = [];
+    /** @var list<string> Les services arrêtés par un test en cours : le même filet les redémarre. */
+    private static array $stoppedServices = [];
 
     /** @var list<Browser> */
     private array $browsers = [];
-    /** @var list<string> Les services arrêtés par ce test : tearDown() les redémarre. */
-    private array $stopped = [];
-    private ?string $capturedTo = null;
 
     protected function setUp(): void
     {
         $this->checkTheSiteIsOurs();
-        $this->compose('exec', '-T', 'app', 'php', 'bin/console', 'doctrine:fixtures:load', '--no-interaction');
-    }
-
-    protected function tearDown(): void
-    {
-        foreach ($this->stopped as $service) {
-            $this->startService($service);
-        }
-        $this->stopped = [];
-        foreach ($this->browsers as $browser) {
-            $browser->close();
-        }
-        $this->browsers = [];
+        Compose::reloadFixtures();
     }
 
     /**
-     * Une panne : une capture et le journal de la console de chaque navigateur, avant leur fermeture (tearDown() passe après).
+     * L'ordre de PHPUnit : le test, puis tearDown(), puis (si le test a échoué) onNotSuccessfulTest(). La capture se fait donc ici,
+     * tant que les navigateurs sont ouverts. Services et navigateurs sont remis en état même si l'un des gestes échoue.
      */
-    protected function onNotSuccessfulTest(\Throwable $t): never
+    protected function tearDown(): void
     {
-        $this->capture();
-
-        throw $t;
+        try {
+            if ($this->status()->isFailure() || $this->status()->isError()) {
+                $this->capture();
+            }
+            foreach (self::$stoppedServices as $service) {
+                $this->startService($service);
+            }
+        } finally {
+            foreach ($this->browsers as $browser) {
+                $browser->close();
+            }
+            $this->browsers = [];
+        }
     }
 
     // --- Les navigateurs.
@@ -112,17 +116,6 @@ abstract class E2ETestCase extends TestCase
     private function browser(string $name): Client
     {
         $profile = sys_get_temp_dir().'/nv4-e2e-chrome-'.bin2hex(random_bytes(4));
-        $arguments = [
-            '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--window-size=1100,900',
-            // Un profil neuf par navigateur : ni cookie ni cache d'un autre test, et rien n'est laissé dans le vrai profil de l'utilisateur.
-            '--user-data-dir='.$profile,
-            // Sans cette fonction, une page quittée par un vrai rechargement garde son flux ouvert un moment, et Chrome n'accepte que six
-            // connexions par site en HTTP/1.1 : les requêtes suivantes attendraient.
-            '--disable-features=BackForwardCache',
-        ];
-        if (false === getenv('PANTHER_NO_HEADLESS')) {
-            $arguments[] = '--headless=new';
-        }
         $driver = $_SERVER['PANTHER_CHROME_DRIVER_BINARY'] ?? \dirname(__DIR__, 2).'/drivers/chromedriver';
         $this->assertFileExists($driver, 'Pas de chromedriver : lancez « vendor/bin/bdi detect drivers ».');
 
@@ -132,7 +125,7 @@ abstract class E2ETestCase extends TestCase
         $port = (int) explode(':', (string) stream_socket_get_name($socket, false))[1];
         fclose($socket);
 
-        $client = Client::createChromeClient($driver, $arguments, [
+        $client = Client::createChromeClient($driver, $this->chromeArguments($profile), [
             'port' => $port,
             // Pour le journal de la console, lu en cas d'échec.
             'capabilities' => ['goog:loggingPrefs' => ['browser' => 'ALL']],
@@ -141,8 +134,47 @@ abstract class E2ETestCase extends TestCase
         $this->browsers[] = $browser;
         self::$open[] = $browser;
         $this->closeEverythingAtTheEnd();
+        // Un poste lent : E2E_CPU_SLOWDOWN=6 ralentit six fois le processeur de la page (onglet ouvert au démarrage ; les onglets que
+        // le test ouvre ensuite ne sont pas ralentis).
+        $slowdown = (int) ($_SERVER['E2E_CPU_SLOWDOWN'] ?? getenv('E2E_CPU_SLOWDOWN'));
+        if ($slowdown > 1) {
+            $this->devTools($client)->execute('Emulation.setCPUThrottlingRate', ['rate' => $slowdown]);
+        }
 
         return $client;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function chromeArguments(string $profile): array
+    {
+        $arguments = [
+            '--no-first-run', '--no-default-browser-check', '--window-size=1100,900',
+            // Un profil neuf par navigateur : ni cookie ni cache d'un autre test, et rien n'est laissé dans le vrai profil de l'utilisateur.
+            '--user-data-dir='.$profile,
+            // Sans cette fonction, une page quittée par un vrai rechargement garde son flux ouvert un moment, et Chrome n'accepte que six
+            // connexions par site en HTTP/1.1 : les requêtes suivantes attendraient.
+            '--disable-features=BackForwardCache',
+        ];
+        // Les mêmes variables que Panther, lues de la même façon (ChromeManager::getDefaultArguments()).
+        if (!$this->isOn('PANTHER_NO_HEADLESS')) {
+            array_push($arguments, '--headless=new', '--disable-gpu');
+        }
+        if ($this->isOn('PANTHER_NO_SANDBOX')) {
+            $arguments[] = '--no-sandbox';
+        }
+        $more = $_SERVER['PANTHER_CHROME_ARGUMENTS'] ?? getenv('PANTHER_CHROME_ARGUMENTS');
+        if (\is_string($more) && '' !== $more) {
+            array_push($arguments, ...explode(' ', $more));
+        }
+
+        return $arguments;
+    }
+
+    private function isOn(string $variable): bool
+    {
+        return filter_var($_SERVER[$variable] ?? getenv($variable), \FILTER_VALIDATE_BOOLEAN);
     }
 
     private function closeEverythingAtTheEnd(): void
@@ -151,38 +183,61 @@ abstract class E2ETestCase extends TestCase
             return;
         }
         self::$cleanupRegistered = true;
-        // Une erreur fatale ou un arrêt brutal de PHP ne passe pas par tearDown() : sans ceci, Chrome et chromedriver resteraient.
+        // Une erreur fatale ou Ctrl-C ne passent pas par tearDown() : sans ceci, Chrome et chromedriver resteraient, et un service
+        // arrêté par le test resterait arrêté.
         register_shutdown_function(static function (): void {
             foreach (self::$open as $browser) {
                 $browser->close();
             }
+            foreach (self::$stoppedServices as $service) {
+                try {
+                    Compose::start($service);
+                } catch (\Throwable) {
+                    // Le message de PHPUnit dit déjà le reste.
+                }
+            }
         });
+        if (\function_exists('pcntl_signal')) {
+            pcntl_async_signals(true);
+            // exit() lance les fonctions d'arrêt ci-dessus.
+            foreach ([\SIGINT, \SIGTERM] as $signal) {
+                pcntl_signal($signal, static function (): never {
+                    exit(130);
+                });
+            }
+        }
     }
 
     // --- Attendre.
 
     /**
-     * Attend qu'une condition soit vraie, 15 secondes au plus. Une erreur dans la condition (élément pas encore là) vaut « pas encore ».
-     * Sinon : échec qui dit ce qui manquait, avec une capture.
+     * Attend qu'une condition soit vraie, 15 secondes au plus. Une erreur dans la condition (élément pas encore là) vaut « pas encore » ;
+     * la dernière est ajoutée au message si l'attente échoue (un Chrome planté ou une faute dans le JavaScript du test s'y verraient).
      *
      * @param callable(): bool $condition
      */
     protected function waitFor(callable $condition, string $what): void
     {
         $until = microtime(true) + self::WAIT_SECONDS;
+        $lastError = null;
         do {
             try {
                 if ($condition()) {
                     return;
                 }
-            } catch (\Throwable) {
-                // Pas encore.
+            } catch (\Throwable $error) {
+                $lastError = $error;
             }
             usleep(50_000);
         } while (microtime(true) < $until);
 
-        $folder = $this->capture();
-        $this->fail(\sprintf("Après %d s, il manque : %s.\nCapture et journal de la console : %s", self::WAIT_SECONDS, $what, $folder));
+        $this->fail(\sprintf(
+            "Après %d s, il manque : %s.%s\nCapture et journal de la console : %s",
+            self::WAIT_SECONDS,
+            $what,
+            null === $lastError ? '' : \sprintf("\nDernière erreur : %s (%s)", $lastError->getMessage(), $lastError::class),
+            $this->captureFolder(),
+        ));
     }
 
     // --- Ce que la page montre.
@@ -266,8 +321,7 @@ abstract class E2ETestCase extends TestCase
     /** Un but écrit directement en base : aucun message n'est publié, comme si le hub avait refusé le message ou l'avait perdu. */
     protected function silentGoal(int $gameId): void
     {
-        $this->compose('exec', '-T', 'database', 'psql', '-U', getenv('POSTGRES_USER') ?: 'app', '-d', getenv('POSTGRES_DB') ?: 'app', '-v', 'ON_ERROR_STOP=1',
-            '-c', \sprintf('UPDATE game SET home_score = home_score + 1, version = version + 1 WHERE id = %d', $gameId));
+        Compose::silentGoal($gameId);
     }
 
     // --- Les valeurs du contrôleur Stimulus, raccourcies par la page.
@@ -330,6 +384,12 @@ abstract class E2ETestCase extends TestCase
         $this->devTools($client)->execute('Network.emulateNetworkConditions', ['offline' => $offline, 'latency' => 0, 'downloadThroughput' => -1, 'uploadThroughput' => -1]);
     }
 
+    /** Chaque nouvelle requête de cet onglet met au moins $milliseconds à recevoir sa réponse (0 : plus de ralentissement). */
+    protected function slowDown(Client $client, int $milliseconds): void
+    {
+        $this->devTools($client)->execute('Network.emulateNetworkConditions', ['offline' => false, 'latency' => $milliseconds, 'downloadThroughput' => -1, 'uploadThroughput' => -1]);
+    }
+
     /** Les adresses (motifs) que Chrome refuse de charger dans cet onglet ; une liste vide lève l'interdiction. */
     protected function block(Client $client, string ...$patterns): void
     {
@@ -377,47 +437,19 @@ abstract class E2ETestCase extends TestCase
 
     protected function stopService(string $service): void
     {
-        $this->stopped[] = $service;
-        $this->compose('stop', '-t', '1', $service);
+        self::$stoppedServices[] = $service;
+        Compose::stop($service);
     }
 
     protected function startService(string $service): void
     {
-        $this->compose('start', $service);
+        Compose::start($service);
         if ('database' === $service) {
-            $this->waitFor(fn (): bool => $this->composeSucceeds('exec', '-T', 'database', 'pg_isready', '-U', getenv('POSTGRES_USER') ?: 'app'), 'la base de données prête');
+            $this->waitFor(Compose::databaseIsReady(...), 'la base de données prête');
         } else {
             $this->waitFor(fn (): bool => 200 === $this->httpStatus('/connexion'), 'le site de nouveau joignable');
         }
-        $this->stopped = array_values(array_diff($this->stopped, [$service]));
-    }
-
-    private function compose(string ...$arguments): string
-    {
-        $process = $this->composeProcess(array_values($arguments));
-        $process->run();
-        $this->assertSame(0, $process->getExitCode(), \sprintf("docker compose %s a échoué :\n%s", implode(' ', $arguments), $process->getErrorOutput().$process->getOutput()));
-
-        return $process->getOutput();
-    }
-
-    private function composeSucceeds(string ...$arguments): bool
-    {
-        $process = $this->composeProcess(array_values($arguments));
-        $process->run();
-
-        return $process->isSuccessful();
-    }
-
-    /**
-     * @param list<string> $arguments
-     */
-    private function composeProcess(array $arguments): Process
-    {
-        // Des arguments séparés, sans shell. Le projet vient de l'environnement ; sans lui, c'est celui du dépôt.
-        $project = getenv('COMPOSE_PROJECT_NAME') ?: self::DEFAULT_COMPOSE_PROJECT;
-
-        return new Process(['docker', 'compose', '-p', $project, ...$arguments], \dirname(__DIR__, 2), null, null, 300);
+        self::$stoppedServices = array_values(array_diff(self::$stoppedServices, [$service]));
     }
 
     // --- Le site visé.
@@ -444,22 +476,18 @@ abstract class E2ETestCase extends TestCase
             return;
         }
 
-        $project = getenv('COMPOSE_PROJECT_NAME') ?: self::DEFAULT_COMPOSE_PROJECT;
-        $process = $this->composeProcess(['port', 'app', '80']);
-        $process->run();
-        $published = trim($process->getOutput());
-        if (!$process->isSuccessful() || '' === $published) {
-            $this->fail(\sprintf("Le projet Compose « %s » n'a pas de conteneur « app » en marche. Lancez : docker compose up -d --build --wait\n%s", $project, $process->getErrorOutput()));
+        $project = Compose::project();
+        $published = Compose::publishedPortOfApp();
+        if (null === $published) {
+            $this->fail(\sprintf("Le projet Compose « %s » n'a pas de conteneur « app » en marche. Lancez : docker compose up -d --build --wait", $project));
         }
-        $port = parse_url($base, \PHP_URL_PORT) ?? 80;
-        if ((int) substr((string) strrchr($published, ':'), 1) !== $port) {
-            $this->fail(\sprintf('Le site visé (%s) n\'est pas le conteneur « app » du projet Compose « %s » (publié sur %s) : les tests refusent de recharger les données d\'un autre site. Réglez PANTHER_EXTERNAL_BASE_URI ou COMPOSE_PROJECT_NAME.', $base, $project, $published));
+        if ($published !== (parse_url($base, \PHP_URL_PORT) ?? 80)) {
+            $this->fail(\sprintf('Le site visé (%s) n\'est pas le conteneur « app » du projet Compose « %s » (publié sur le port %d) : les tests refusent de recharger les données d\'un autre site. Réglez PANTHER_EXTERNAL_BASE_URI ou COMPOSE_PROJECT_NAME.', $base, $project, $published));
         }
         if (200 !== $this->httpStatus('/connexion')) {
             $this->fail(\sprintf('Aucun site ne répond sur %s. Lancez : docker compose up -d --build --wait', $base));
         }
-        // Le schéma de la base : sans effet s'il est déjà à jour.
-        $this->compose('exec', '-T', 'app', 'php', 'bin/console', 'doctrine:migrations:migrate', '--no-interaction', '--allow-no-migration');
+        Compose::migrate();
 
         self::$checked[$base] = true;
     }
@@ -500,19 +528,18 @@ abstract class E2ETestCase extends TestCase
 
     // --- Capture en cas d'échec.
 
-    /** Écrit une capture et le journal de la console de chaque navigateur dans var/e2e/. Une fois par test. */
-    private function capture(): string
+    private function captureFolder(): string
     {
-        $folder = \dirname(__DIR__, 2).'/var/e2e/'.preg_replace('/\W+/', '-', static::class.'-'.$this->name());
-        if (null !== $this->capturedTo) {
-            return $this->capturedTo;
-        }
-        $this->capturedTo = $folder;
+        return \dirname(__DIR__, 2).'/var/e2e/'.preg_replace('/\W+/', '-', static::class.'-'.$this->name());
+    }
+
+    /** Écrit une capture et le journal de la console de chaque navigateur dans var/e2e/. */
+    private function capture(): void
+    {
+        $folder = $this->captureFolder();
         (new Filesystem())->mkdir($folder);
         foreach ($this->browsers as $browser) {
             $browser->capture($folder);
         }
-
-        return $folder;
     }
 }

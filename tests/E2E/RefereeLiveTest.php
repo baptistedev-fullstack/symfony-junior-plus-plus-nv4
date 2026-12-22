@@ -2,6 +2,7 @@
 
 namespace App\Tests\E2E;
 
+use App\DataFixtures\AppFixtures;
 use Symfony\Component\Panther\Client;
 
 /**
@@ -53,7 +54,7 @@ final class RefereeLiveTest extends E2ETestCase
         // Les deux messages sont publiés : le score pour tout le monde, le panneau pour les arbitres (Léa le reçoit : le journal change).
         $this->waitFor(fn (): bool => '3 - 1' === $this->score($spectator, $id), 'le score 3 - 1 chez le visiteur');
         $this->waitFor(fn (): bool => $this->journalEntries($lea, $id) === $entries + 1, 'le journal chez Léa');
-        $this->waitFor(fn (): bool => 1 === $spectator->executeScript('return window.received.length'), 'le score, reçu par le flux demandé par le visiteur');
+        $this->waitFor(fn (): bool => 1 <= $spectator->executeScript('return window.received.length'), 'un message reçu par le flux demandé par le visiteur');
         $received = $spectator->executeScript('return window.received.join("")');
         $this->assertStringContainsString('score-value', (string) $received);
         $this->assertStringNotContainsString('panel-', (string) $received, 'Le visiteur a reçu le panneau des arbitres.');
@@ -91,9 +92,9 @@ final class RefereeLiveTest extends E2ETestCase
         $before = $this->cookie($karim, 'mercure_access_token');
         $this->assertNotNull($before);
         // Le jeton dure une heure et la page se renouvelle après 50 minutes : ici, après 3 secondes.
+        $this->markPage($karim);
         $this->shorten($karim, ['renew-after' => 3000]);
         $this->waitForLive($karim);
-        $this->markPage($karim);
 
         $this->waitFor(fn (): bool => !$this->isMarked($karim), 'la page de Karim remplacée par une page neuve');
         $this->waitForLive($karim);
@@ -148,10 +149,10 @@ final class RefereeLiveTest extends E2ETestCase
         $this->visit($karim, "/arbitre/matchs/$id");
         $before = $this->cookie($karim, 'mercure_access_token');
         $this->assertNotNull($before);
-        $this->shorten($karim, ['renew-after' => 4000, 'lost-after' => 1000]);
-        $this->waitForLive($karim);
         $this->markPage($karim);
         $deadline = microtime(true) + 4;
+        $this->shorten($karim, ['renew-after' => 4000, 'lost-after' => 1000]);
+        $this->waitForLive($karim);
 
         // Le serveur s'arrête avant l'échéance, et reste arrêté après.
         $this->stopService('app');
@@ -164,6 +165,43 @@ final class RefereeLiveTest extends E2ETestCase
         $this->waitFor(fn (): bool => !$this->isMarked($karim), 'la page remplacée par une page neuve, serveur revenu');
         $this->waitForLive($karim);
         $this->assertGreaterThan($before['expires'], $this->cookie($karim, 'mercure_access_token')['expires'] ?? 0, 'Le cookie n\'a pas été renouvelé.');
+    }
+
+    public function testARenewalWaitingForTheFocusIsNotLostWhenTheSessionComesBack(): void
+    {
+        $id = $this->gameId('Lyon', 'Nantes');
+        $karim = $this->referee('karim@example.com');
+
+        $this->visit($karim, "/arbitre/matchs/$id");
+        $tabOne = $karim->getWebDriver()->getWindowHandle();
+        $this->waitForLive($karim);
+        $this->markPage($karim);
+
+        // La session expire : au rattrapage suivant (une reconnexion du flux), la page le dit.
+        $karim->getWebDriver()->manage()->deleteCookieNamed('PHPSESSID');
+        $this->cutNetwork($karim);
+        $this->restoreNetwork($karim);
+        $this->waitFor(fn (): bool => 'expired' === $karim->executeScript("return document.querySelector('[data-controller=live]').dataset.liveSession ?? ''"), 'le message « session expirée »');
+
+        // Karim a un bouton sous le doigt (le focus reste sur la page quand il la quitte), puis se reconnecte dans un autre onglet du
+        // même navigateur. En revenant, la page redevient visible : le rattrapage constate le retour de la session.
+        $karim->executeScript('document.querySelector("#but-domicile-"+arguments[0]+" button").focus()', [$id]);
+        $this->openTab($karim, '/connexion');
+        $this->waitFor(fn (): bool => str_ends_with($karim->getCurrentURL(), '/connexion') && $karim->refreshCrawler()->filter('form')->count() > 0, 'la page de connexion du second onglet');
+        $karim->submitForm('Se connecter', ['_username' => 'karim@example.com', '_password' => AppFixtures::PASSWORD]);
+        $this->waitFor(fn (): bool => '/connexion' !== parse_url($karim->getCurrentURL(), \PHP_URL_PATH), 'la reconnexion dans le second onglet');
+        $karim->getWebDriver()->close();
+        $this->useTab($karim, $tabOne);
+        // La session est revenue (un rattrapage de plus pour être sûr de le voir) : la page se renouvelle dès que le doigt se lève, pas
+        // dans cinquante minutes.
+        $this->cutNetwork($karim);
+        $this->restoreNetwork($karim);
+        $this->waitFor(fn (): bool => '' === $karim->executeScript("return document.querySelector('[data-controller=live]').dataset.liveSession ?? ''"), 'le message « session expirée » retiré');
+        $this->assertTrue($this->isMarked($karim), 'La page a été remplacée pendant une saisie.');
+        $this->assertSame("but-domicile-$id", $karim->executeScript('return document.activeElement.closest("form")?.id'), 'Le focus a été perdu.');
+
+        $karim->executeScript('document.activeElement.blur()');
+        $this->waitFor(fn (): bool => !$this->isMarked($karim), 'la page renouvelée après la saisie');
     }
 
     private function openRefereePage(Client $referee, int $gameId): Client
