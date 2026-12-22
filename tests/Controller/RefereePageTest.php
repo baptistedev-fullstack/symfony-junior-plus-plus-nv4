@@ -10,7 +10,11 @@ use Doctrine\ORM\Event\PreFlushEventArgs;
 use Doctrine\ORM\Events;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\DomCrawler\Crawler;
+use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpKernel\Attribute\Lock;
+use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\KernelEvents;
+use Symfony\Component\Mercure\Exception\RuntimeException as MercureRuntimeException;
 use Symfony\Component\Process\Process;
 use Twig\Environment;
 
@@ -557,6 +561,22 @@ class RefereePageTest extends GameWebTestCase
     private function connection(): Connection
     {
         return static::getContainer()->get(Connection::class);
+    }
+
+    public function testAMercureErrorOtherThanTheDomainOneIsNotHidden(): void
+    {
+        $id = $this->gameId('Lyon', 'Nantes');
+        $this->client->loginUser($this->member('karim@example.com'));
+        $this->client->catchExceptions(false);
+        // Un autre code a déjà posé le cookie du hub pendant cette requête : le contrôleur ne doit pas l'avaler (seul l'autre domaine,
+        // qui n'a pas de remède, est toléré avec un avertissement).
+        static::getContainer()->get('event_dispatcher')->addListener(KernelEvents::REQUEST, static function (RequestEvent $event): void {
+            $event->getRequest()->attributes->set('_mercure_authorization_cookies', ['' => Cookie::create('mercure_access_token', 'deja-pose')]);
+        });
+
+        $this->expectException(MercureRuntimeException::class);
+        $this->expectExceptionMessage('You cannot set it two times during the same request.');
+        $this->client->request('GET', '/arbitre/matchs/'.$id);
     }
 
     private function version(int $id): int

@@ -41,15 +41,6 @@ class Member implements UserInterface, PasswordAuthenticatedUserInterface
         return $this->id;
     }
 
-    /**
-     * Le même membre : le même objet, ou deux objets de même identifiant (EntityManager vidé, session, proxy).
-     * Deux membres pas encore enregistrés (identifiant nul) ne sont jamais le même que par l'objet.
-     */
-    public function is(?self $other): bool
-    {
-        return $this === $other || (null !== $other && null !== $this->id && $this->id === $other->id);
-    }
-
     public function getEmail(): string
     {
         return $this->email;

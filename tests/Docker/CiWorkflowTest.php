@@ -109,6 +109,7 @@ class CiWorkflowTest extends TestCase
         $this->assertOrder($order, 'bin/phpunit --coverage-clover', 'verifier-couverture.php var/coverage/clover.xml 90');
         $this->assertOrder($order, 'importmap:audit', 'asset-map:compile');
         $this->assertStringContainsString('APP_ENV: prod', (string) Yaml::dump($this->step('quality', 'Compiler les assets comme en production')['env']));
+        // La variable ne suffit pas : c'est config/services.yaml qui donne le client à jeton à AssetMapper (AssetMapperTokenTest le prouve).
         $this->assertSame('${{ github.token }}', $this->step('quality', 'Auditer les dépendances JavaScript')['env']['GITHUB_TOKEN']);
     }
 
@@ -234,20 +235,13 @@ class CiWorkflowTest extends TestCase
      */
     private function assertOrder(array $commands, string $first, string $second): void
     {
-        $positions = static function (string $needle) use ($commands): ?int {
-            foreach ($commands as $index => $command) {
-                if (str_contains($command, $needle)) {
-                    return $index;
-                }
-            }
+        // Une seule chaîne pour tous les scripts : deux commandes dans la même étape se comparent aussi, par leur place dans le texte.
+        $text = implode("\n", $commands);
+        $before = strpos($text, $first);
+        $after = strpos($text, $second);
 
-            return null;
-        };
-        $before = $positions($first);
-        $after = $positions($second);
-
-        $this->assertNotNull($before, \sprintf('Aucune étape ne lance « %s ».', $first));
-        $this->assertNotNull($after, \sprintf('Aucune étape ne lance « %s ».', $second));
-        $this->assertLessThanOrEqual($after, $before, \sprintf('« %s » doit venir avant « %s ».', $first, $second));
+        $this->assertNotFalse($before, \sprintf('Aucune étape ne lance « %s ».', $first));
+        $this->assertNotFalse($after, \sprintf('Aucune étape ne lance « %s ».', $second));
+        $this->assertLessThan($after, $before, \sprintf('« %s » doit venir avant « %s ».', $first, $second));
     }
 }

@@ -3,6 +3,8 @@
 namespace App\Tests\Controller;
 
 use App\Tests\Support\GameWebTestCase;
+use Doctrine\DBAL\Connection;
+use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 class LoginTest extends GameWebTestCase
 {
@@ -75,6 +77,29 @@ class LoginTest extends GameWebTestCase
         $this->client->request('GET', '/deconnexion');
 
         $this->assertResponseStatusCodeSame(405);
+    }
+
+    public function testAnOutdatedHashIsReplacedAtLogin(): void
+    {
+        // Un hash plus faible que celui que la configuration demande (bcrypt de coût 5, contre le coût minimal de la configuration de test).
+        $old = password_hash('motdepasse', \PASSWORD_BCRYPT, ['cost' => 5]);
+        $connection = static::getContainer()->get(Connection::class);
+        $connection->executeStatement('UPDATE member SET password = ? WHERE email = ?', [$old, 'karim@example.com']);
+
+        $this->logIn('karim@example.com', 'motdepasse');
+
+        $this->assertResponseRedirects('/');
+        $new = (string) $connection->fetchOne('SELECT password FROM member WHERE email = ?', ['karim@example.com']);
+        $this->assertNotSame($old, $new, 'Le hash périmé est remplacé à la connexion.');
+        $hasher = static::getContainer()->get(UserPasswordHasherInterface::class);
+        $member = $this->member('karim@example.com');
+        $this->assertTrue($hasher->isPasswordValid($member, 'motdepasse'), 'Le nouveau hash accepte le même mot de passe.');
+        $this->assertFalse($hasher->needsRehash($member), 'Le nouveau hash est à jour.');
+
+        // Le mot de passe reste le même : la connexion suivante, avec le nouveau hash, réussit encore.
+        $this->client->request('GET', '/deconnexion');
+        $this->logIn('karim@example.com', 'motdepasse');
+        $this->assertResponseRedirects('/');
     }
 
     private function logIn(string $email, string $password): void
