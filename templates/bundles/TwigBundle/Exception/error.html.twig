@@ -1,0 +1,22 @@
+{# Page autonome : elle doit s'afficher même si la feuille de style, la base ou un gabarit commun sont en panne.
+   Elle sert pour toutes les erreurs sauf 404 (400, 403, 405, 500…) et n'affiche aucun détail technique. #}
+<!DOCTYPE html>
+<html lang="fr">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Erreur - Scores en direct</title>
+        <style>
+            body { max-width: 40rem; margin: 0 auto; padding: 1rem; font-family: system-ui, sans-serif; line-height: 1.5; color: #1a2433; background: #ffffff; }
+            a { color: #0b4f9c; }
+            a:focus-visible { outline: 3px solid #0b4f9c; outline-offset: 2px; }
+        </style>
+    </head>
+    <body>
+        <main>
+            <h1>Une erreur est survenue.</h1>
+            <p>Réessayez dans un instant. Si cela continue, prévenez l'équipe qui gère le site.</p>
+            <p><a href="/">Revenir à la liste des matchs</a></p>
+        </main>
+    </body>
+</html>

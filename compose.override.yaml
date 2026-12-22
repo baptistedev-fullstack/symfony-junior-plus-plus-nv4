@@ -1,0 +1,9 @@
+# Chargé automatiquement par « docker compose » : le développement.
+services:
+###> doctrine/doctrine-bundle ###
+  database:
+    # Publié sur 127.0.0.1 seulement, sur un port choisi librement par Docker : `docker compose port database 5432` donne
+    # l'adresse. Jamais 5432 : c'est le port de la base d'un autre projet.
+    ports:
+      - "127.0.0.1::5432"
+###< doctrine/doctrine-bundle ###

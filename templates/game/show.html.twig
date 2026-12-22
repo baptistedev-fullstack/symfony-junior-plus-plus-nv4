@@ -1,0 +1,11 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ game.homeTeam }} - {{ game.awayTeam }} - Scores en direct{% endblock %}
+
+{% block body %}
+    <h1>{{ game.homeTeam }} - {{ game.awayTeam }}</h1>
+
+    {{ include('game/_score.html.twig') }}
+
+    <p><a href="{{ path('app_game_index') }}">Revenir à la liste des matchs</a></p>
+{% endblock %}

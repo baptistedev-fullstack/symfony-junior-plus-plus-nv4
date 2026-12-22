@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../schema.json
+twig:
+    file_name_pattern: '*.twig'
+    # La base garde l'UTC ; les pages affichent l'heure de Paris.
+    date:
+        timezone: Europe/Paris
+
+when@test:
+    twig:
+        strict_variables: true

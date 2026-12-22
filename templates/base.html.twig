@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="fr">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{% block title %}Scores en direct{% endblock %}</title>
+        <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22><text y=%221.2em%22 font-size=%2296%22>⚽</text></svg>">
+
+        {# Les feuilles de style importées par assets/app.js sont aussi ajoutées ici, en balises <link> : la page est lisible sans JavaScript. #}
+        {% block javascripts %}
+            {% block importmap %}{{ importmap('app') }}{% endblock %}
+        {% endblock %}
+    </head>
+    <body>
+        <a class="skip" href="#contenu">Aller au contenu</a>
+        <header class="site-header">
+            <nav aria-label="Navigation principale">
+                <a class="brand" href="{{ path('app_game_index') }}">Scores en direct</a>
+                {% if app.user %}
+                    <span class="member-name">{{ app.user.displayName }}</span>
+                    {{ logout_button('Se déconnecter') }}
+                {% else %}
+                    <a class="login-link" href="{{ path('app_login') }}">Se connecter</a>
+                {% endif %}
+            </nav>
+        </header>
+
+        <main id="contenu" tabindex="-1">
+            {% block flashes %}
+                {% for message in app.flashes('success') %}
+                    <p class="flash flash-success" role="status">{{ message }}</p>
+                {% endfor %}
+                {% for message in app.flashes('error') %}
+                    <p class="flash flash-error" role="alert"><span class="error-label">Erreur :</span> {{ message }}</p>
+                {% endfor %}
+            {% endblock %}
+
+            {% block body %}{% endblock %}
+        </main>
+    </body>
+</html>

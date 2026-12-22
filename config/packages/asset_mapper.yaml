@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=../schema.json
+asset_mapper:
+    # The paths to make available to the asset mapper.
+    paths:
+        - assets/
+    metadata_dir: '%kernel.project_dir%/var/assets'
+    # Une semaine, en secondes : une version piégée est souvent repérée et retirée avant.
+    minimum_release_age: 604800
+    # Le navigateur refuse un fichier dont l'empreinte ne correspond pas : il a été modifié en route.
+    importmap_integrity_algorithms: [sha384]
+    # Par défaut, les anciens navigateurs chargent un script depuis ga.jspm.io. Ils gardent ici la version sans JavaScript.
+    importmap_polyfill: false
+
+when@prod:
+    asset_mapper:
+        # Un import vers un fichier introuvable fait échouer asset-map:compile, au lieu d'un simple avertissement.
+        missing_import_mode: strict
