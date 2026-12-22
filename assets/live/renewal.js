@@ -46,8 +46,11 @@ export class Renewal {
     }
 
     // La session est revenue (l'arbitre s'est reconnecté ailleurs) : le serveur vient de répondre, un cookie neuf tout de suite.
+    // L'échéance est ramenée à maintenant : si une saisie est en cours, renew() réessaie chaque seconde, et check() (qui le rappelle
+    // par « due ») ne doit pas conclure que l'échéance d'origine, dans cinquante minutes, n'est pas encore là.
     resume() {
         this.suspended = false;
+        this.deadline = Date.now();
         this.renew();
     }
 

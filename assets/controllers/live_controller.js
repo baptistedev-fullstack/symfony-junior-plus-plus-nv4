@@ -17,8 +17,10 @@ import { Renewal } from '../live/renewal.js';
  * après une reconnexion il attend 1 s. Un échec se rejoue seulement si le flux est ouvert : après 1 s si c'est le premier échec
  * d'une première connexion, sinon après 2 s, puis 4, 8 et 15 s (50 à 100 % de chaque délai : les pages ne repartent pas ensemble).
  * Le filet lance un rattrapage toutes les resyncEvery ms si la page est visible.
- * La copie que Turbo garde de la page (turbo:before-cache) n'a ni état, ni texte d'état, ni « connected », ni message de session : montrée
- * au retour arrière, elle ne dit jamais « En direct » ; le contrôleur de la page montrée repart de connecting.
+ * La copie que Turbo garde de la page (turbo:before-cache) n'a ni état, ni texte d'état, ni message de session : montrée au retour
+ * arrière, elle ne dit jamais « En direct ». Elle garde pourtant « connected » (la source le remet aussitôt qu'on le retire, si son flux
+ * est ouvert) : connect() le retire donc toujours avant de le lire, et ne croit le flux ouvert que si la source le remet. Une page qui reste
+ * affichée (changement d'ancre) retrouve son état et son texte juste après la copie.
  */
 const TEXTS = {
     connecting: 'Connexion en cours…',
@@ -66,6 +68,8 @@ export default class extends Controller {
         this.resyncTimer = null;
         this.renewal = null;
         this.everConnected = false;
+        this.catchUps = 0;
+        this.noticeKind = null;
         this.source = this.element.querySelector('turbo-mercure-stream-source');
 
         this.guard = (event) => this.guardVersion(event);
@@ -85,6 +89,9 @@ export default class extends Controller {
             return;
         }
 
+        // Un attribut « connected » venu d'une copie gardée par Turbo ne dit rien du flux de cette page. Un flux vraiment ouvert le
+        // remet aussitôt, une source qui s'ouvre plus tard le posera à l'ouverture : seul ce que la source dit maintenant compte.
+        this.source.removeAttribute('connected');
         this.setState('connecting');
         this.observer = new MutationObserver((records) => this.connectionChanged(records));
         this.observer.observe(this.source, { attributes: true, attributeFilter: ['connected'], attributeOldValue: true });
@@ -201,6 +208,7 @@ export default class extends Controller {
         this.cancelAttempts();
         const pending = new AbortController();
         this.pending = pending;
+        const run = ++this.catchUps;
 
         let outcome = await this.request(this.stateUrlValue, pending);
         if ('redirect' === outcome.kind && this.hasPublicStateUrlValue) {
@@ -212,7 +220,7 @@ export default class extends Controller {
             return;
         }
         this.pending = null;
-        await this.settle(outcome);
+        await this.settle(outcome, run);
     }
 
     // Une demande d'état, abandonnée au bout de 5 s. Rend toujours un résultat : ok, redirect, gone ou failed.
@@ -245,7 +253,7 @@ export default class extends Controller {
         return { kind: 'failed' };
     }
 
-    async settle(outcome) {
+    async settle(outcome, run) {
         if ('ok' === outcome.kind || 'public' === outcome.kind) {
             const expired = 'public' === outcome.kind;
             const sessionBack = this.sessionExpired && !expired;
@@ -257,11 +265,15 @@ export default class extends Controller {
             } else {
                 this.hideNotice();
             }
-            // Turbo rend les fragments un peu plus tard (renderPromise de chaque élément <turbo-stream>) : « En direct » ne s'écrit
-            // qu'après, sinon l'ancien score resterait un instant sous ce texte.
+            // Turbo rend les fragments un peu plus tard : « En direct » ne s'écrit qu'après, sinon l'ancien score resterait un instant
+            // sous ce texte. renderPromise est un champ interne de <turbo-stream> (Turbo 8.0.23) : s'il disparaît dans une version
+            // suivante, l'attente est vide et le défaut revient, sans erreur (testACatchUpAnswering500… le voit) ; à revérifier à
+            // chaque mise à jour de Turbo.
             Turbo.renderStreamMessage(outcome.fragments);
             await Promise.allSettled(Array.from(document.querySelectorAll('turbo-stream'), (stream) => stream.renderPromise));
-            if (this.gone) {
+            // Pendant l'attente, la page a pu être quittée, un autre rattrapage a pu partir (onglet caché, puis revenu) ou la page a
+            // perdu ses droits : ce résultat-ci n'a plus rien à dire.
+            if (this.gone || this.halted || run !== this.catchUps) {
                 return;
             }
             this.attempt = 0;
@@ -360,17 +372,30 @@ export default class extends Controller {
     }
 
     // --- La copie que Turbo garde de la page (retour arrière, aperçu avant une page déjà visitée). Turbo envoie « turbo:before-cache » juste
-    // avant de la cloner : elle ne doit rien dire de l'état de la connexion, qui sera périmé quand elle sera montrée. Le contrôleur de la
-    // page montrée écrira lui-même son état au rattrapage.
+    // avant de la cloner (après un tour de boucle) : la copie ne doit rien dire de l'état de la connexion, qui sera périmé quand elle sera
+    // montrée. L'événement part aussi quand la page reste affichée (changement d'ancre que Turbo n'intercepte pas) : état et texte sont
+    // alors rétablis une fois la copie prise (deux tours : celui de Turbo passe entre les deux). Si la page est quittée, disconnect()
+    // est passé et rien n'est rétabli.
     cleanForCache() {
-        this.observer?.disconnect();
-        this.observer = null;
-        this.source?.removeAttribute('connected');
         this.element.removeAttribute('data-live-state');
         if (this.hasStatusTarget) {
             this.statusTarget.replaceChildren();
         }
-        this.hideNotice();
+        this.clearNotice();
+        setTimeout(() => setTimeout(() => this.repaint(), 0), 0);
+    }
+
+    repaint() {
+        if (this.gone) {
+            return;
+        }
+        if (null !== this.state) {
+            this.element.dataset.liveState = this.state;
+        }
+        this.paintStatus();
+        if (null !== this.noticeKind) {
+            this.showNotice(this.noticeKind);
+        }
     }
 
     // --- Ce que la page dit.
@@ -414,12 +439,19 @@ export default class extends Controller {
             link.textContent = 'Se reconnecter';
             content.push(link);
         }
+        this.noticeKind = kind;
         this.element.dataset.liveSession = kind;
         this.sessionTarget.replaceChildren(...content);
         this.sessionTarget.hidden = false;
     }
 
     hideNotice() {
+        this.noticeKind = null;
+        this.clearNotice();
+    }
+
+    // Efface ce que la page montre du message, sans oublier lequel c'était (voir cleanForCache()).
+    clearNotice() {
         this.element.removeAttribute('data-live-session');
         if (this.hasSessionTarget) {
             this.sessionTarget.hidden = true;
