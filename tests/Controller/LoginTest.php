@@ -96,8 +96,12 @@ class LoginTest extends GameWebTestCase
         $this->assertTrue($hasher->isPasswordValid($member, 'motdepasse'), 'Le nouveau hash accepte le même mot de passe.');
         $this->assertFalse($hasher->needsRehash($member), 'Le nouveau hash est à jour.');
 
-        // Le mot de passe reste le même : la connexion suivante, avec le nouveau hash, réussit encore.
-        $this->client->request('GET', '/deconnexion');
+        // Le mot de passe reste le même : après une vraie déconnexion (le bouton, qui envoie le POST et le jeton), la connexion avec
+        // le nouveau hash réussit encore.
+        $this->client->request('GET', '/');
+        $this->client->submitForm('Se déconnecter');
+        $this->client->followRedirect();
+        $this->assertSelectorNotExists('form[action="/deconnexion"]', 'Karim est bien déconnecté.');
         $this->logIn('karim@example.com', 'motdepasse');
         $this->assertResponseRedirects('/');
     }

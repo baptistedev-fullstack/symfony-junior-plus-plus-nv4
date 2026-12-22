@@ -37,7 +37,8 @@ services:
 
     # AssetMapper télécharge (importmap:install, importmap:update) et interroge GitHub (importmap:audit) par un seul client, ce service.
     # Le client de GitHub (config/packages/http_client.yaml) ne porte le jeton que pour https://api.github.com/advisories : les autres
-    # requêtes passent par lui sans jeton. Si Symfony renomme ce service, le conteneur ne se compile plus : l'échec est bruyant.
+    # requêtes passent par lui sans jeton. Si Symfony renomme ce service, cet alias reste défini mais plus personne ne le lit : aucune
+    # erreur, et l'audit redevient anonyme. AssetMapperTokenTest le voit, car il lit le client que l'auditeur a réellement reçu.
     asset_mapper.http_client: '@github_advisories.client'
 
 when@test:
@@ -70,8 +71,8 @@ when@test:
         App\Tests\Support\RecordingHttpClient:
             decorates: http_client.transport
             arguments: ['@.inner']
-        test.asset_mapper.http_client:
-            alias: asset_mapper.http_client
+        test.asset_mapper.importmap.auditor:
+            alias: asset_mapper.importmap.auditor
             public: true
 
         # Compte les requêtes SQL d'un test (LiveStateTest : le nombre de requêtes ne dépend pas du nombre de matchs).

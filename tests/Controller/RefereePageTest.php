@@ -558,11 +558,6 @@ class RefereePageTest extends GameWebTestCase
         $this->assertSame(0, $holder->getExitCode(), 'Le verrou est libre après la requête.');
     }
 
-    private function connection(): Connection
-    {
-        return static::getContainer()->get(Connection::class);
-    }
-
     public function testAMercureErrorOtherThanTheDomainOneIsNotHidden(): void
     {
         $id = $this->gameId('Lyon', 'Nantes');
@@ -577,6 +572,11 @@ class RefereePageTest extends GameWebTestCase
         $this->expectException(MercureRuntimeException::class);
         $this->expectExceptionMessage('You cannot set it two times during the same request.');
         $this->client->request('GET', '/arbitre/matchs/'.$id);
+    }
+
+    private function connection(): Connection
+    {
+        return static::getContainer()->get(Connection::class);
     }
 
     private function version(int $id): int

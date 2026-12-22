@@ -4,11 +4,15 @@ namespace App\Tests\Config;
 
 use App\Tests\Support\RecordingHttpClient;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\AssetMapper\ImportMap\ImportMapAuditor;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
- * Le jeton de la CI (GITHUB_TOKEN) doit atteindre GitHub, par le client que les commandes importmap utilisent vraiment, et aucun
+ * Le jeton de la CI (GITHUB_TOKEN) doit atteindre GitHub, par le client que l'auditeur d'importmap:audit a vraiment reçu, et aucun
  * autre hôte. Sans lui, importmap:audit reste anonyme, limité par adresse IP, et échoue au hasard sur un runner partagé.
+ *
+ * Le client est lu dans l'auditeur lui-même (propriété privée « httpClient ») : un alias de test vers « asset_mapper.http_client »
+ * resterait vert même si Symfony renommait ce service et que l'auditeur s'en passe.
  */
 class AssetMapperTokenTest extends KernelTestCase
 {
@@ -17,12 +21,13 @@ class AssetMapperTokenTest extends KernelTestCase
     protected function setUp(): void
     {
         RecordingHttpClient::$requests = [];
+        // Une personne qui a exporté GITHUB_TOKEN dans son shell (pour « gh », par exemple) ne doit pas fausser « sans jeton ».
+        $this->forgetToken();
     }
 
     protected function tearDown(): void
     {
-        putenv('GITHUB_TOKEN');
-        unset($_SERVER['GITHUB_TOKEN'], $_ENV['GITHUB_TOKEN']);
+        $this->forgetToken();
         parent::tearDown();
     }
 
@@ -53,7 +58,9 @@ class AssetMapperTokenTest extends KernelTestCase
             $_SERVER['GITHUB_TOKEN'] = $_ENV['GITHUB_TOKEN'] = $token;
         }
         self::bootKernel();
-        $client = self::getContainer()->get('test.asset_mapper.http_client');
+        $auditor = self::getContainer()->get('test.asset_mapper.importmap.auditor');
+        $this->assertInstanceOf(ImportMapAuditor::class, $auditor);
+        $client = (new \ReflectionProperty(ImportMapAuditor::class, 'httpClient'))->getValue($auditor);
         $this->assertInstanceOf(HttpClientInterface::class, $client);
 
         foreach ([
@@ -64,6 +71,12 @@ class AssetMapperTokenTest extends KernelTestCase
         ] as $url) {
             $client->request('GET', $url)->getContent();
         }
+    }
+
+    private function forgetToken(): void
+    {
+        putenv('GITHUB_TOKEN');
+        unset($_SERVER['GITHUB_TOKEN'], $_ENV['GITHUB_TOKEN']);
     }
 
     /**
