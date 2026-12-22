@@ -44,7 +44,10 @@ security:
             # https://symfony.com/doc/current/security/impersonating_user.html
             # switch_user: true
 
-    # Les pages des matchs sont publiques : aucune règle access_control. La saisie de l'arbitre aura la sienne (tâche suivante).
+    # Les pages des matchs sont publiques. Tout ce qui est sous /arbitre (page et saisie) est réservé aux arbitres :
+    # un anonyme est envoyé à la connexion, un membre sans ce rôle reçoit une 403.
+    access_control:
+        - { path: ^/arbitre, roles: ROLE_REFEREE }
 
 when@test:
     security:

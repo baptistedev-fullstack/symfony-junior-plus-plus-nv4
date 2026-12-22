@@ -6,3 +6,5 @@ framework:
             - authenticate
             - logout
             - switch_user
+            # La saisie de l'arbitre : le jeton est le même pour tous, donc le panneau peut être rendu hors requête et diffusé.
+            - score

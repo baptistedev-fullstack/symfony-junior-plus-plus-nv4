@@ -107,3 +107,15 @@ input {
 @media (prefers-reduced-motion: no-preference) {
     button { transition: background-color .15s; }
 }
+
+/* Saisie de l'arbitre : un formulaire par action, des boutons larges pour le doigt comme pour le clavier. */
+.panel { margin-block: 1rem; }
+.panel h2 { font-size: 1.2rem; margin: 1.25rem 0 .5rem; }
+.action-group { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
+.action-group form { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; margin: 0; }
+.action-group button { min-block-size: 2.75rem; overflow-wrap: anywhere; }
+.hint { color: var(--muted); font-size: .95rem; }
+.journal { margin: 0; padding-inline-start: 1.5rem; }
+.journal li { margin-bottom: .35rem; display: flex; flex-wrap: wrap; gap: 0 .75rem; }
+.journal-referee { font-weight: 600; }
+.journal-score { white-space: nowrap; }

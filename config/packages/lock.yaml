@@ -1,2 +1,4 @@
 # yaml-language-server: $schema=../schema.json
+# Le verrou de la saisie d'un match (#[Lock('game-{id}')]). « flock » suffit : un seul conteneur « app », donc un seul système de
+# fichiers. Plusieurs machines demanderaient un verrou partagé (par exemple postgresql+advisory://), car « flock » ne se partage pas.
 lock: '%env(LOCK_DSN)%'

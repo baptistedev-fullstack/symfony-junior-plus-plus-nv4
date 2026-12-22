@@ -27,3 +27,9 @@ when@test:
         # Les pages d'erreur des visiteurs, et non celle des développeurs, pendant les tests.
         App\Tests\Support\VisitorErrorPageListener:
             autoconfigure: true
+
+        # Le contrôleur est son seul client : sans cela, le conteneur de test l'intègre au contrôleur, et les tests (et le
+        # processus de ScorekeeperConcurrencyTest) ne peuvent plus le demander.
+        App\Game\Scorekeeper:
+            autowire: true
+            public: true

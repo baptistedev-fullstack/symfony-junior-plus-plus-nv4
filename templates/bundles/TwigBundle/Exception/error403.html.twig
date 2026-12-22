@@ -1,0 +1,9 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Accès refusé - Scores en direct{% endblock %}
+
+{% block body %}
+    <h1>Accès refusé.</h1>
+    <p>Cette page, ou cette action, est réservée aux arbitres. Si vous êtes arbitre, rechargez la page de saisie, puis recommencez.</p>
+    <p><a href="{{ path('app_game_index') }}">Revenir à la liste des matchs</a></p>
+{% endblock %}

@@ -17,6 +17,9 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Entity(repositoryClass: GameRepository::class)]
 class Game
 {
+    /** Le plus grand identifiant d'une colonne integer de PostgreSQL : au-delà, une requête échouerait au lieu de ne rien trouver. */
+    public const int MAX_ID = 2147483647;
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]

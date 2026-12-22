@@ -7,5 +7,10 @@
 
     {{ include('game/_score.html.twig') }}
 
+    {# Hors du fragment « _score » : celui-ci reste identique pour tous, et sera envoyé tel quel. #}
+    {% if is_granted('ROLE_REFEREE') %}
+        <p><a href="{{ path('app_referee_game', {id: game.id}) }}">Saisir ce match (arbitres)</a></p>
+    {% endif %}
+
     <p><a href="{{ path('app_game_index') }}">Revenir à la liste des matchs</a></p>
 {% endblock %}

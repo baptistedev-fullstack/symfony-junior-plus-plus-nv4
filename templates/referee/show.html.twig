@@ -1,0 +1,13 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Saisie : {{ game.homeTeam }} - {{ game.awayTeam }} - Scores en direct{% endblock %}
+
+{% block body %}
+    <h1>Saisie : {{ game.homeTeam }} - {{ game.awayTeam }}</h1>
+
+    {{ include('game/_score.html.twig') }}
+
+    {{ include('referee/_panel.html.twig') }}
+
+    <p><a href="{{ path('app_game_show', {id: game.id}) }}">Voir la page publique du match</a></p>
+{% endblock %}

@@ -10,9 +10,6 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class GameController extends AbstractController
 {
-    /** Le plus grand identifiant d'une colonne integer de PostgreSQL : au-delà, la requête échouerait au lieu de ne rien trouver. */
-    private const int MAX_ID = 2147483647;
-
     #[Route('/', name: 'app_game_index', methods: ['GET'])]
     public function index(GameRepository $games): Response
     {
@@ -22,7 +19,7 @@ final class GameController extends AbstractController
     #[Route('/matchs/{id}', name: 'app_game_show', requirements: ['id' => '[1-9]\d{0,9}'], methods: ['GET'])]
     public function show(string $id, GameRepository $games): Response
     {
-        $game = (int) $id <= self::MAX_ID ? $games->find((int) $id) : null;
+        $game = (int) $id <= Game::MAX_ID ? $games->find((int) $id) : null;
         if (!$game instanceof Game) {
             throw $this->createNotFoundException();
         }
