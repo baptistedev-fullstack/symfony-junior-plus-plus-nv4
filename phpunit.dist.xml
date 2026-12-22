@@ -8,6 +8,7 @@
          failOnNotice="true"
          failOnWarning="true"
          bootstrap="tests/bootstrap.php"
+         defaultTestSuite="Project Test Suite"
          cacheDirectory=".phpunit.cache"
 >
     <php>
@@ -20,6 +21,11 @@
     <testsuites>
         <testsuite name="Project Test Suite">
             <directory>tests</directory>
+            <!-- Les tests de navigateurs ont besoin du site dans Docker : lancés par la suite « e2e » (testsuite e2e), voir tests/E2E/E2ETestCase.php. -->
+            <exclude>tests/E2E</exclude>
+        </testsuite>
+        <testsuite name="e2e">
+            <directory>tests/E2E</directory>
         </testsuite>
     </testsuites>
 

@@ -48,7 +48,8 @@
         "symfony/css-selector": "8.2.*",
         "symfony/maker-bundle": "^1.68",
         "symfony/panther": "^2.4",
-        "symfony/phpunit-bridge": "^8.2"
+        "symfony/phpunit-bridge": "^8.2",
+        "symfony/process": "8.2.*"
     },
     "config": {
         "allow-plugins": {
