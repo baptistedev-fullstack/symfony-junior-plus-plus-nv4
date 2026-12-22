@@ -4,6 +4,7 @@ framework:
         scoped_clients:
             # importmap:audit interroge GitHub, qui limite les requêtes anonymes par adresse IP.
             # La CI partage la sienne : elle s'identifie avec GITHUB_TOKEN. Sans cette variable, la requête reste anonyme.
+            # Ce client n'est utilisé que si config/services.yaml le donne à AssetMapper (asset_mapper.http_client) : AssetMapperTokenTest.
             github_advisories.client:
                 scope: 'https://api\.github\.com/advisories'
                 auth_bearer: '%env(default::GITHUB_TOKEN)%'

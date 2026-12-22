@@ -35,6 +35,11 @@ services:
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 
+    # AssetMapper télécharge (importmap:install, importmap:update) et interroge GitHub (importmap:audit) par un seul client, ce service.
+    # Le client de GitHub (config/packages/http_client.yaml) ne porte le jeton que pour https://api.github.com/advisories : les autres
+    # requêtes passent par lui sans jeton. Si Symfony renomme ce service, le conteneur ne se compile plus : l'échec est bruyant.
+    asset_mapper.http_client: '@github_advisories.client'
+
 when@test:
     services:
         # Les pages d'erreur des visiteurs, et non celle des développeurs, pendant les tests.
@@ -60,6 +65,14 @@ when@test:
                     arguments: ['test.jwt.not-a-secret']
                 $publisher: ['@App\Tests\Support\HubProbe', 'publish']
         Symfony\Component\Mercure\HubInterface: '@Symfony\Component\Mercure\MockHub'
+
+        # Les requêtes des commandes importmap (GitHub, jsDelivr) sont notées au lieu d'aller sur le réseau : AssetMapperTokenTest.
+        App\Tests\Support\RecordingHttpClient:
+            decorates: http_client.transport
+            arguments: ['@.inner']
+        test.asset_mapper.http_client:
+            alias: asset_mapper.http_client
+            public: true
 
         # Compte les requêtes SQL d'un test (LiveStateTest : le nombre de requêtes ne dépend pas du nombre de matchs).
         App\Tests\Support\QueryCounter:
