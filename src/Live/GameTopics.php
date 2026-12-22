@@ -10,6 +10,13 @@ final class GameTopics
     /** Tous les scores. Public. */
     public const string ALL = 'https://scores.example/matchs';
 
+    /**
+     * Le canal d'arbitrage de n'importe quel match, en motif d'adresse (protocole Mercure 1.0) : « :id » vaut UN segment, sans « / ».
+     * Il ne couvre donc ni /matchs/1/autre ni /matchs/1/arbitrage/plus. Un seul motif, quel que soit le nombre de matchs :
+     * une liste ferait grossir le cookie, qu'un navigateur refuse au-delà de 4 096 octets.
+     */
+    public const string REFEREEING_PATTERN = self::ALL.'/:id/arbitrage';
+
     /** Le score d'un match. Public. */
     public static function game(int $id): string
     {

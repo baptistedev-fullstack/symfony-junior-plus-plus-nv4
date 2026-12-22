@@ -185,10 +185,9 @@ class LiveStateTest extends GameWebTestCase
         }
     }
 
-    public function testRefereeCookieIsHttpOnlyAndLimitedToTheGameTopicsAndTheRefereeingOnes(): void
+    public function testRefereeCookieIsHttpOnlyAndLimitedToTheGameAndAllRefereeingChannels(): void
     {
         $id = $this->gameId('Lyon', 'Nantes');
-        $ids = array_map(fn (array $game): int => $this->gameId(...$game), [['Lyon', 'Nantes'], ['Racing d\'Arras & Artois', 'AS Saint-Étienne'], ['Marseille', 'Lille'], ['Bordeaux', 'Toulouse'], ['Rennes', 'Monaco']]);
         $this->client->loginUser($this->member('karim@example.com'));
 
         $crawler = $this->client->request('GET', '/arbitre/matchs/'.$id);
@@ -196,11 +195,10 @@ class LiveStateTest extends GameWebTestCase
         $source = $crawler->filter('turbo-mercure-stream-source');
         $this->assertCount(1, $source);
         $this->assertNotNull($source->attr('private'));
+        // La page n'écoute que ses deux sujets.
         $this->assertSame([GameTopics::game($id), GameTopics::refereeing($id)], $this->topicsOf($source));
 
-        $cookies = array_filter($this->client->getResponse()->headers->getCookies(), static fn (Cookie $cookie) => 'mercure_access_token' === $cookie->getName());
-        $this->assertCount(1, $cookies);
-        $cookie = array_values($cookies)[0];
+        $cookie = $this->mercureCookie();
         $this->assertTrue($cookie->isHttpOnly());
         $this->assertSame('/.well-known/mercure', $cookie->getPath());
         $this->assertSame(Cookie::SAMESITE_STRICT, $cookie->getSameSite());
@@ -208,18 +206,71 @@ class LiveStateTest extends GameWebTestCase
         $lifetime = $cookie->getExpiresTime() - (new \DateTimeImmutable())->getTimestamp();
         $this->assertEqualsWithDelta(3600, $lifetime, 30);
 
-        // Le jeton : s'abonner au score de CE match et au canal d'arbitrage de TOUS les matchs (le cookie est unique par navigateur :
-        // deux onglets sur deux matchs, ou un retour arrière vers un autre match, ne doivent pas se priver du panneau l'un de l'autre).
-        // Rien d'autre, aucun droit de publier. La page n'écoute que ses deux sujets (la source ci-dessus).
-        $claims = json_decode((string) base64_decode(strtr(explode('.', (string) $cookie->getValue())[1], '-_', '+/')), true, flags: \JSON_THROW_ON_ERROR);
+        // Le jeton : le score de CE match, son canal d'arbitrage, et UN motif pour le canal d'arbitrage de n'importe quel match
+        // (le cookie est unique par navigateur : deux onglets, ou un retour arrière vers un autre match, ne doivent pas se priver du panneau).
+        // Rien d'autre, aucun droit de publier.
+        $claims = $this->claimsOf($cookie);
         $grants = $claims['authorization_details'];
         $this->assertCount(1, $grants);
         $this->assertSame(['subscribe'], $grants[0]['actions']);
-        $expected = [['match' => GameTopics::game($id)], ...array_map(static fn (int $game): array => ['match' => GameTopics::refereeing($game)], $ids)];
-        $this->assertEqualsCanonicalizing($expected, $grants[0]['topics']);
-        $this->assertStringNotContainsString('"'.GameTopics::game($ids[2]).'"', json_encode($claims, \JSON_THROW_ON_ERROR), 'Le score public des autres matchs n\'y est pas.');
-        $this->assertLessThan(3000, \strlen((string) $cookie->getValue()), 'Un cookie de plus de 4 Ko est refusé en silence par le navigateur.');
+        $this->assertEqualsCanonicalizing([
+            ['match' => GameTopics::game($id)],
+            ['match' => GameTopics::refereeing($id)],
+            ['match' => GameTopics::REFEREEING_PATTERN, 'match_type' => 'urlpattern'],
+        ], $grants[0]['topics']);
+        $this->assertSame('https://scores.example/matchs/:id/arbitrage', GameTopics::REFEREEING_PATTERN);
         $this->assertEqualsWithDelta(3600, $claims['exp'] - (new \DateTimeImmutable())->getTimestamp(), 30);
+    }
+
+    public function testTheCookieSizeDoesNotDependOnTheNumberOfGames(): void
+    {
+        $id = $this->gameId('Lyon', 'Nantes');
+        $this->client->loginUser($this->member('karim@example.com'));
+        $this->client->request('GET', '/arbitre/matchs/'.$id);
+        $before = \strlen($this->mercureCookie()->getValue() ?? '');
+
+        // Un navigateur refuse un cookie de plus de 4 096 octets, sans rien dire : ici, soixante matchs de plus.
+        for ($i = 0; $i < 60; ++$i) {
+            $this->entityManager->persist(new Game('Équipe '.$i, 'Rivale '.$i, new \DateTimeImmutable('+'.($i + 1).' days')));
+        }
+        $this->entityManager->flush();
+        $this->client->request('GET', '/arbitre/matchs/'.$id);
+        $after = \strlen($this->mercureCookie()->getValue() ?? '');
+
+        $this->assertLessThan(1500, $after);
+        $this->assertEqualsWithDelta($before, $after, 10);
+    }
+
+    public function testLoggingOutClearsTheMercureCookie(): void
+    {
+        $id = $this->gameId('Lyon', 'Nantes');
+        $this->client->loginUser($this->member('karim@example.com'));
+        $this->client->request('GET', '/arbitre/matchs/'.$id);
+        $this->assertNotSame('', $this->mercureCookie()->getValue());
+
+        $this->client->submitForm('Se déconnecter');
+
+        $cookies = array_filter($this->client->getResponse()->headers->getCookies(), static fn (Cookie $cookie) => 'mercure_access_token' === $cookie->getName());
+        $this->assertCount(1, $cookies, 'La déconnexion répond avec le cookie Mercure.');
+        $cookie = array_values($cookies)[0];
+        $this->assertTrue($cookie->isCleared());
+        $this->assertSame('/.well-known/mercure', $cookie->getPath());
+    }
+
+    private function mercureCookie(): Cookie
+    {
+        $cookies = array_filter($this->client->getResponse()->headers->getCookies(), static fn (Cookie $cookie) => 'mercure_access_token' === $cookie->getName());
+        $this->assertCount(1, $cookies);
+
+        return array_values($cookies)[0];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function claimsOf(Cookie $cookie): array
+    {
+        return json_decode((string) base64_decode(strtr(explode('.', (string) $cookie->getValue())[1], '-_', '+/')), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     public function testTheRefereePageIsNeverKeptByTurbo(): void
@@ -309,6 +360,11 @@ class LiveStateTest extends GameWebTestCase
             $this->assertCount(1, $root, $path);
             $this->assertSame($state, $root->attr('data-live-state-url-value'), $path);
             $this->assertSame('30000', $root->attr('data-live-give-up-after-value'), $path);
+            // « Connexion perdue » n'est écrit qu'après 5 s : le hub ferme chaque flux au bout d'environ neuf minutes, le navigateur revient en 3 s.
+            $this->assertSame('5000', $root->attr('data-live-lost-after-value'), $path);
+            // Seule la page de l'arbitre peut voir sa session expirer : elle seule sait où demander l'état public du match.
+            $public = str_starts_with($path, '/arbitre') ? '/matchs/'.$id.'/etat' : null;
+            $this->assertSame($public, $root->attr('data-live-public-state-url-value'), $path);
             $this->assertSame($renew, $root->attr('data-live-renew-after-value'), $path);
             $this->assertSame($limit, $root->attr('data-live-renew-limit-value'), $path);
             // Le filet : une demande d'état par minute, même quand rien ne dit que le flux a manqué quelque chose.

@@ -4,16 +4,18 @@ import * as Turbo from '@hotwired/turbo';
  * Le renouvellement de la page de l'arbitre : le jeton Mercure de son cookie expire (une heure), la page se recharge avant.
  *
  * L'échéance est une date (Date.now()), pas seulement une minuterie : une mise en veille peut suspendre les minuteries. Elle est donc
- * revérifiée par check(), que le contrôleur appelle à chaque rattrapage et au retour de visibilité de la page.
- * À l'échéance, le rechargement attend la fin d'une saisie (un champ ou un bouton a le focus, un formulaire part), mais pas au-delà
- * de la limite, placée avant l'expiration du jeton.
+ * revérifiée par check(), que le contrôleur appelle au filet périodique et au retour de visibilité de la page.
+ * À l'échéance, check() attend la fin d'une saisie (un champ ou un bouton a le focus, un formulaire part), mais pas au-delà de la
+ * limite, placée avant l'expiration du jeton. Puis il appelle « due » : le contrôleur redemande l'état, et ne lance renew() que
+ * si le serveur a répondu (une visite Turbo sans serveur remplacerait la page par une page d'erreur).
  */
 const ACTING_RECHECK = 1000;
 const FAILED_RECHECK = 10000;
 
 export class Renewal {
-    constructor({ after, limit }) {
+    constructor({ after, limit, due }) {
         this.after = after;
+        this.due = due;
         this.limit = Math.max(limit, after);
         this.timer = null;
         this.restoreFlashes = null;
@@ -42,7 +44,7 @@ export class Renewal {
         clearTimeout(this.timer);
     }
 
-    // La session est revenue (l'arbitre s'est reconnecté ailleurs) : un cookie neuf, tout de suite.
+    // La session est revenue (l'arbitre s'est reconnecté ailleurs) : le serveur vient de répondre, un cookie neuf tout de suite.
     resume() {
         this.suspended = false;
         this.renew();
@@ -58,7 +60,7 @@ export class Renewal {
         } else if (this.isActing() && now < this.hardDeadline) {
             this.arm(ACTING_RECHECK);
         } else {
-            this.renew();
+            this.due();
         }
     }
 
@@ -70,7 +72,8 @@ export class Renewal {
     renew() {
         this.carryFlashes();
         Turbo.visit(window.location.href, { action: 'replace' });
-        // Si la page est remplacée, le contrôleur se déconnecte et la minuterie disparaît avec lui ; sinon (réseau coupé), nouvel essai.
+        // Si la page est remplacée, le contrôleur se déconnecte et la minuterie disparaît avec lui. Sinon, au bout de 10 s,
+        // check() rappelle « due » : l'état est redemandé, puis la visite recommence.
         this.arm(FAILED_RECHECK);
     }
 

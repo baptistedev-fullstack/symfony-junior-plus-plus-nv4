@@ -11,6 +11,7 @@ use App\Live\LivePublisher;
 use App\Live\TurboStreamResponse;
 use App\Repository\GameRepository;
 use App\Repository\ScoreEntryRepository;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -18,6 +19,9 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\Lock;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\Mercure\Authorization;
+use Symfony\Component\Mercure\Exception\RuntimeException as MercureRuntimeException;
+use Symfony\Component\Mercure\Jwt\Grant;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
@@ -28,6 +32,9 @@ final class RefereeController extends AbstractController
     #[Route('/arbitre/matchs/{id}', name: 'app_referee_game', requirements: ['id' => GameRepository::ID_PATTERN], methods: ['GET'])]
     public function show(
         string $id,
+        Request $request,
+        Authorization $authorization,
+        LoggerInterface $logger,
         GameRepository $games,
         ScoreEntryRepository $entries,
         #[Autowire('%app.live.renew_after%')]
@@ -38,15 +45,25 @@ final class RefereeController extends AbstractController
         $game = $this->findGame($id, $games);
         $gameId = (int) $game->getId();
 
+        // Le cookie est unique par navigateur. turbo_stream_from() le pose pour les deux sujets de cette page ; ce droit-ci s'y ajoute
+        // (les grants se cumulent) : le canal d'arbitrage de TOUS les matchs, par un motif. Sans lui, un second onglet ou un retour
+        // arrière vers un autre match remplacerait le cookie, et ce match-ci se reconnecterait sans droit sur son panneau.
+        try {
+            $authorization->setCookie($request, [new Grant([Grant::ACTION_SUBSCRIBE], ['urlpattern' => [GameTopics::REFEREEING_PATTERN]])]);
+        } catch (MercureRuntimeException $e) {
+            // Page ouverte sur un autre hôte que le hub : pas de cookie possible. Comme pour turbo_stream_from() (ux_turbo.yaml), la page
+            // s'affiche sans flux et un avertissement va au journal ; toute autre erreur reste une erreur.
+            if (!str_starts_with($e->getMessage(), 'Unable to create authorization cookie for a hub on the different second-level domain')) {
+                throw $e;
+            }
+            $logger->warning('The Mercure cookie of the referee page cannot be created for the domain of the page: {message}', ['message' => $e->getMessage(), 'exception' => $e]);
+        }
+
         return $this->render('referee/show.html.twig', [
             'game' => $game,
             'entries' => $entries->findLatest($game),
-            // Le score public et le panneau privé : turbo_stream_from() pose le cookie de ces deux sujets, et d'aucun autre.
+            // Ce à quoi la page s'abonne : le score public et le panneau privé de CE match.
             'topics' => [GameTopics::game($gameId), GameTopics::refereeing($gameId)],
-            // Le cookie est unique par navigateur : il autorise le canal d'arbitrage de TOUS les matchs, la page n'écoutant que le sien.
-            // Sans cela, un second onglet ou un retour arrière vers un autre match remplacerait le cookie par un autre, et ce match-ci
-            // se reconnecterait sans droit sur son panneau (le hub traite alors l'arbitre en anonyme, sans rien dire).
-            'subscribe' => array_map(GameTopics::refereeing(...), $games->findAllIds()),
             // Avant l'expiration du cookie, en millisecondes : voir app.live.renew_after et app.live.renew_limit dans config/services.yaml.
             'renewAfter' => $renewAfter * 1000,
             'renewLimit' => $renewLimit * 1000,

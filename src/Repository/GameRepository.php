@@ -28,16 +28,6 @@ class GameRepository extends ServiceEntityRepository
     }
 
     /**
-     * Les identifiants de tous les matchs : le cookie de l'arbitre autorise le canal d'arbitrage de chacun.
-     *
-     * @return list<int>
-     */
-    public function findAllIds(): array
-    {
-        return array_values(array_map(intval(...), $this->createQueryBuilder('g')->select('g.id')->orderBy('g.id')->getQuery()->getSingleColumnResult()));
-    }
-
-    /**
      * Les matchs par heure de début, le plus proche d'abord.
      *
      * @return list<Game>

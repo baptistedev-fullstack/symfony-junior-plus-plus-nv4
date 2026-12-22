@@ -3,22 +3,16 @@ import * as Turbo from '@hotwired/turbo';
 import { Renewal } from '../live/renewal.js';
 
 /*
- * Le direct d'une page : surveille la connexion au hub Mercure, rattrape ce que la page a manqué, et dit la vérité sur l'état.
- *
- * La page contient un <turbo-mercure-stream-source> (écrit par turbo_stream_from()) : Turbo applique les fragments que le hub
- * envoie. Ce contrôleur ajoute :
- *  1. la garde de version : un fragment dont la version est inférieure ou égale à celle de l'écran est ignoré ;
- *  2. le rattrapage : à chaque connexion au flux, la page redemande l'état actuel (stateUrl) et l'applique par la même garde.
- *     « En direct » n'est écrit qu'après un rattrapage réussi. Un échec, une réponse illisible ou plus de 5 s : l'état reste
- *     « perdu », nouvel essai après 1, 2, 4, 8 puis 15 s tant que le flux est ouvert ;
- *  3. quand la connexion tombe, la page le dit ; au bout de giveUpAfter sans retour à « En direct », elle dit que le direct est
- *     interrompu. Un rattrapage réussi plus tard remet « En direct » ;
- *  4. le filet : toutes les resyncEvery ms (page visible) et au retour de visibilité, un rattrapage, même sans signe de coupure.
- *     Il couvre une publication refusée par le hub et une connexion morte sans erreur ;
- *  5. le renouvellement de la page de l'arbitre avant l'expiration de son jeton (assets/live/renewal.js).
- *
- * La connexion se lit par l'attribut « connected » de la source, jamais par sa propriété interne « es ».
- * Le texte d'état est écrit ici : sans JavaScript, la page ne prétend pas être en direct.
+ * États (data-live-state = le texte affiché), et ce qui fait passer de l'un à l'autre :
+ *   connecting   au chargement. -> live au premier rattrapage réussi, flux ouvert. -> lost si lostAfter passe sans cela.
+ *   live         flux ouvert ET dernier rattrapage réussi. -> lost lostAfter ms après une coupure ou un rattrapage raté.
+ *   lost         -> live au premier rattrapage réussi, flux ouvert. -> stopped si giveUpAfter passe sans retour à « live ».
+ *   stopped      « Direct interrompu » avec un lien. -> live au premier rattrapage réussi, flux ouvert (les essais continuent).
+ *   unavailable  page sans source (hôte autre que le hub). -> lost si le filet périodique échoue, et retour ici au premier succès.
+ * Un 403 ou un 404 au rattrapage mène à stopped et arrête tout essai. « Session expirée » n'est pas un état : c'est un message
+ * (data-live-session) ; le texte du statut devient « Score en direct, saisie interrompue. » dès que l'état public a été appliqué.
+ * Les rattrapages réussis se font toujours avec la garde de version ; un échec se rejoue après 1, 2, 4, 8 puis 15 s (50 à 100 % de
+ * chaque délai : les pages ne repartent pas ensemble), et le filet en lance un toutes les resyncEvery ms si la page est visible.
  */
 const TEXTS = {
     connecting: 'Connexion en cours…',
@@ -37,7 +31,12 @@ export default class extends Controller {
     static values = {
         // L'adresse qui rend l'état actuel, en fragments Turbo Stream.
         stateUrl: String,
+        // Page de l'arbitre : l'état PUBLIC du même match, demandé quand stateUrl redirige vers la connexion.
+        publicStateUrl: String,
         giveUpAfter: { type: Number, default: 30000 },
+        // Temps sans retour à la normale avant d'écrire « Connexion perdue » : le hub ferme chaque flux au bout de neuf minutes environ
+        // et le navigateur revient en quelques secondes, ce que personne n'a besoin de lire.
+        lostAfter: { type: Number, default: 5000 },
         // Un rattrapage périodique, en ms ; 0 : jamais.
         resyncEvery: { type: Number, default: 60000 },
         // Page de l'arbitre : recharger après renewAfter ms (0 : jamais), en attendant au plus renewLimit ms une saisie en cours.
@@ -51,10 +50,12 @@ export default class extends Controller {
         this.gone = false;
         this.halted = false;
         this.sessionExpired = false;
+        this.renewalDue = false;
         this.state = null;
         this.pending = null;
         this.attempt = 0;
         this.giveUpTimer = null;
+        this.lostTimer = null;
         this.retryTimer = null;
         this.resyncTimer = null;
         this.renewal = null;
@@ -66,24 +67,24 @@ export default class extends Controller {
         document.addEventListener('visibilitychange', this.onVisibility);
 
         // Une page montrée par le retour arrière sort de la copie gardée par Turbo, avec l'état et l'attribut « connected » du moment
-        // où elle a été quittée. Le serveur n'écrit jamais data-live-state : s'il est là, ils sont périmés. Les retirer ne risque rien :
-        // si le flux est vraiment ouvert, la source remet « connected » aussitôt.
+        // où elle a été quittée. Le serveur n'écrit jamais data-live-state : s'il est là, ils sont périmés.
         if (this.element.hasAttribute('data-live-state')) {
-            // Sur la page de l'arbitre, une copie restaurée porte un cookie peut-être périmé : un nouveau chargement, tout de suite.
+            // Sur la page de l'arbitre, la copie porte un cookie peut-être périmé : un nouveau chargement, tout de suite.
             if (this.renewAfterValue > 0) {
                 this.gone = true;
                 Turbo.visit(window.location.href, { action: 'replace' });
 
                 return;
             }
+            // Ailleurs, on retire ce qui est périmé : si le flux est vraiment ouvert, la source remet « connected » aussitôt.
             this.source?.removeAttribute('connected');
             this.hideNotice();
         }
 
         this.scheduleResync();
 
-        // Sans source (la page de l'arbitre sur un autre hôte que le hub : pas de cookie possible), il n'y a rien à surveiller ni
-        // à renouveler. Seul le filet périodique met la page à jour.
+        // Sans source (la page de l'arbitre sur un autre hôte que le hub : pas de cookie possible), il n'y a ni flux à surveiller
+        // ni cookie à renouveler. Seul le filet périodique met la page à jour.
         if (!this.source) {
             this.setState('unavailable');
 
@@ -94,12 +95,22 @@ export default class extends Controller {
         this.observer = new MutationObserver((records) => this.connectionChanged(records));
         this.observer.observe(this.source, { attributes: true, attributeFilter: ['connected'], attributeOldValue: true });
         this.startGivingUp();
+        this.startLosing();
         if (this.renewAfterValue > 0) {
-            this.renewal = new Renewal({ after: this.renewAfterValue, limit: this.renewLimitValue });
+            this.renewal = new Renewal({
+                after: this.renewAfterValue,
+                limit: this.renewLimitValue,
+                // À l'échéance : rattraper d'abord, visiter seulement si le serveur répond (voir settle()).
+                due: () => {
+                    this.renewalDue = true;
+                    this.catchUp();
+                },
+            });
             this.renewal.start();
         }
         if (this.source.hasAttribute('connected')) {
-            this.connected();
+            this.attempt = 0;
+            this.catchUp();
         }
     }
 
@@ -110,6 +121,7 @@ export default class extends Controller {
         this.observer?.disconnect();
         this.observer = null;
         clearTimeout(this.giveUpTimer);
+        clearTimeout(this.lostTimer);
         clearTimeout(this.resyncTimer);
         this.cancelAttempts();
         this.renewal?.stop();
@@ -118,7 +130,7 @@ export default class extends Controller {
         this.element.removeAttribute('data-live-state');
     }
 
-    // --- Règle 1 : la garde de version, contrôlée à l'arrivée puis juste avant le rendu (Turbo attend un affichage entre les deux,
+    // --- La garde de version, contrôlée à l'arrivée puis juste avant le rendu (Turbo attend un affichage entre les deux,
     // pendant lequel un fragment plus récent peut passer devant).
     guardVersion(event) {
         if (this.isStale(event.target)) {
@@ -145,25 +157,29 @@ export default class extends Controller {
     // (des messages ont pu être manqués : rattrapage), une apparition suivie d'une disparition vaut « perdu ».
     connectionChanged(records) {
         if (!this.source.hasAttribute('connected')) {
-            this.lost();
+            this.cancelAttempts();
+            this.startLosing();
+            this.startGivingUp();
         } else if (records.some((record) => record.oldValue === null)) {
-            this.connected();
+            // Une reconnexion : le premier rattrapage attend 50 à 100 % d'une seconde, car après une coupure du serveur toutes les
+            // pages se reconnectent ensemble.
+            this.attempt = 0;
+            this.scheduleRetry();
         }
     }
 
-    connected() {
-        this.attempt = 0;
-        this.catchUp();
-    }
-
-    lost() {
-        this.cancelAttempts();
-        if (this.state !== 'stopped') {
+    // Écrit « Connexion perdue » si rien n'est revenu à la normale dans lostAfter ms.
+    startLosing() {
+        if (this.lostTimer || 'lost' === this.state || 'stopped' === this.state || this.halted) {
+            return;
+        }
+        this.lostTimer = setTimeout(() => {
+            this.lostTimer = null;
             this.setState('lost');
-        }
-        this.startGivingUp();
+        }, this.lostAfterValue);
     }
 
+    // Écrit « Direct interrompu » si le flux n'est pas revenu à « live » dans giveUpAfter ms.
     startGivingUp() {
         if (this.giveUpTimer || this.halted) {
             return;
@@ -174,44 +190,21 @@ export default class extends Controller {
         }, this.giveUpAfterValue);
     }
 
-    stopGivingUp() {
-        clearTimeout(this.giveUpTimer);
-        this.giveUpTimer = null;
-    }
-
-    // --- Règle 2 : le rattrapage. Un seul à la fois : un nouveau abandonne l'ancien. Ce qui arrive après la déconnexion du
-    // contrôleur ou après l'abandon est ignoré.
+    // --- Le rattrapage. Un seul à la fois : un nouveau abandonne l'ancien. Ce qui arrive après la déconnexion du contrôleur ou
+    // après l'abandon est ignoré.
     async catchUp() {
         if (!this.hasStateUrlValue || this.halted) {
             return;
         }
-        this.renewal?.check();
         this.cancelAttempts();
         const pending = new AbortController();
         this.pending = pending;
-        const timeout = setTimeout(() => pending.abort(), ATTEMPT_TIMEOUT);
 
-        let outcome = { kind: 'failed' };
-        try {
-            const response = await fetch(this.stateUrlValue, {
-                signal: pending.signal,
-                // Une redirection (session expirée) n'est pas suivie : sa page de connexion ne s'afficherait pas comme un fragment.
-                redirect: 'manual',
-                credentials: 'same-origin',
-                // Un appel de script : Symfony ne retient pas cette adresse comme page d'arrivée après la reconnexion.
-                headers: { 'X-Requested-With': 'XMLHttpRequest' },
-            });
-            if ('opaqueredirect' === response.type || (response.status >= 300 && response.status < 400)) {
-                outcome = { kind: 'redirect' };
-            } else if (403 === response.status || 404 === response.status) {
-                outcome = { kind: 'gone', status: response.status };
-            } else if (200 === response.status && response.headers.get('Content-Type')?.includes('turbo-stream')) {
-                outcome = { kind: 'ok', fragments: await response.text() };
-            }
-        } catch {
-            // Coupure, délai dépassé ou demande abandonnée : voir ci-dessous.
-        } finally {
-            clearTimeout(timeout);
+        let outcome = await this.request(this.stateUrlValue, pending);
+        if ('redirect' === outcome.kind && this.hasPublicStateUrlValue) {
+            // Session expirée : le panneau privé est perdu, mais le score public peut encore être rattrapé.
+            const publicOutcome = await this.request(this.publicStateUrlValue, pending);
+            outcome = 'ok' === publicOutcome.kind ? { kind: 'public', fragments: publicOutcome.fragments } : publicOutcome;
         }
         if (this.gone || this.pending !== pending) {
             return;
@@ -220,28 +213,66 @@ export default class extends Controller {
         this.settle(outcome);
     }
 
+    // Une demande d'état, abandonnée au bout de 5 s. Rend toujours un résultat : ok, redirect, gone ou failed.
+    async request(url, pending) {
+        const timeout = setTimeout(() => pending.abort(), ATTEMPT_TIMEOUT);
+        try {
+            const response = await fetch(url, {
+                signal: pending.signal,
+                // Une redirection (session expirée) n'est pas suivie : sa page de connexion ne s'afficherait pas comme un fragment.
+                redirect: 'manual',
+                credentials: 'same-origin',
+                // Un appel de script : Symfony ne retient pas cette adresse comme page d'arrivée après la reconnexion.
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            if ('opaqueredirect' === response.type || (response.status >= 300 && response.status < 400)) {
+                return { kind: 'redirect' };
+            }
+            if (403 === response.status || 404 === response.status) {
+                return { kind: 'gone', status: response.status };
+            }
+            if (200 === response.status && response.headers.get('Content-Type')?.includes('turbo-stream')) {
+                return { kind: 'ok', fragments: await response.text() };
+            }
+        } catch {
+            // Coupure, délai dépassé ou demande abandonnée : un échec.
+        } finally {
+            clearTimeout(timeout);
+        }
+
+        return { kind: 'failed' };
+    }
+
     settle(outcome) {
-        if ('ok' === outcome.kind) {
-            const sessionBack = this.sessionExpired;
-            this.sessionExpired = false;
-            this.hideNotice();
+        if ('ok' === outcome.kind || 'public' === outcome.kind) {
+            const expired = 'public' === outcome.kind;
+            const sessionBack = this.sessionExpired && !expired;
+            this.sessionExpired = expired;
+            if (expired) {
+                this.renewalDue = false;
+                this.renewal?.suspend();
+                this.showNotice('expired');
+            } else {
+                this.hideNotice();
+            }
             Turbo.renderStreamMessage(outcome.fragments);
             this.attempt = 0;
             this.succeeded();
             if (sessionBack) {
+                this.renewalDue = false;
                 this.renewal?.resume();
+            } else if (this.renewalDue) {
+                // Le serveur répond : la visite de renouvellement peut partir.
+                this.renewalDue = false;
+                this.renewal.renew();
             }
-        } else if ('redirect' === outcome.kind) {
-            // Le flux public marche encore, la saisie non : ni « En direct » seul, ni un essai de plus.
-            this.sessionExpired = true;
-            this.renewal?.suspend();
-            this.showNotice('expired');
-            this.succeeded();
         } else if ('gone' === outcome.kind) {
             // Plus de droit (403) ou plus de match (404) : réessayer ne servirait à rien, la page le dit.
             this.halted = true;
-            this.stopGivingUp();
+            clearTimeout(this.giveUpTimer);
+            clearTimeout(this.lostTimer);
             clearTimeout(this.resyncTimer);
+            this.giveUpTimer = this.lostTimer = null;
             this.showNotice(403 === outcome.status ? 'forbidden' : 'missing');
             this.setState('stopped');
         } else {
@@ -249,28 +280,44 @@ export default class extends Controller {
         }
     }
 
-    // « En direct » seulement si le flux est ouvert ET que l'état vient d'être rattrapé. Flux fermé : l'état reste « perdu ».
+    // L'état vient d'être appliqué. « live » seulement si le flux est ouvert ; sans source, retour à « unavailable ».
     succeeded() {
-        if (this.source?.hasAttribute('connected')) {
-            this.stopGivingUp();
+        if (!this.source) {
+            clearTimeout(this.lostTimer);
+            this.lostTimer = null;
+            this.setState('unavailable');
+        } else if (this.source.hasAttribute('connected')) {
+            clearTimeout(this.giveUpTimer);
+            clearTimeout(this.lostTimer);
+            this.giveUpTimer = this.lostTimer = null;
             this.setState('live');
         }
     }
 
     failed() {
-        if (!this.source?.hasAttribute('connected')) {
+        if (!this.source) {
+            // Seul le filet périodique a échoué : il réessaiera à sa prochaine heure.
+            this.startLosing();
+
             return;
         }
-        if ('live' === this.state || 'connecting' === this.state) {
-            this.setState('lost');
-            this.startGivingUp();
+        if (!this.source.hasAttribute('connected')) {
+            return;
         }
+        this.startLosing();
+        this.startGivingUp();
+        this.scheduleRetry();
+    }
+
+    // Prochain rattrapage après 50 à 100 % du délai de ce rang (Math.random : les tests le remplacent dans la page, rien à régler).
+    scheduleRetry() {
+        clearTimeout(this.retryTimer);
         const delay = RETRY_DELAYS[Math.min(this.attempt, RETRY_DELAYS.length - 1)];
         ++this.attempt;
         this.retryTimer = setTimeout(() => {
             this.retryTimer = null;
             this.catchUp();
-        }, delay);
+        }, delay * (0.5 + Math.random() / 2));
     }
 
     cancelAttempts() {
@@ -280,7 +327,7 @@ export default class extends Controller {
         this.pending = null;
     }
 
-    // --- Règle 4 : le filet.
+    // --- Le filet : un rattrapage toutes les resyncEvery ms si la page est visible, et au retour de visibilité.
     scheduleResync() {
         if (this.resyncEveryValue > 0) {
             this.resyncTimer = setTimeout(() => this.resync(), this.resyncEveryValue);
@@ -289,13 +336,17 @@ export default class extends Controller {
 
     resync() {
         this.scheduleResync();
-        if (!document.hidden && !this.pending && !this.retryTimer) {
-            this.catchUp();
+        if (!document.hidden) {
+            this.renewal?.check();
+            if (!this.pending && !this.retryTimer) {
+                this.catchUp();
+            }
         }
     }
 
     visibilityChanged() {
         if (!document.hidden) {
+            this.renewal?.check();
             this.catchUp();
         }
     }

@@ -13,13 +13,13 @@
 
     {{ include('game/_score.html.twig') }}
 
-    {# « private » : turbo_stream_from() pose le cookie de ces deux sujets seulement, ici et nulle part ailleurs. #}
+    {# « private » : turbo_stream_from() pose le cookie Mercure (le contrôleur y a ajouté le motif des canaux d'arbitrage), ici et nulle part ailleurs. #}
     {{ include('live/_source.html.twig', {
         stateUrl: path('app_referee_state', {id: game.id}),
         private: true,
-        subscribe: subscribe,
         renewAfter: renewAfter,
         renewLimit: renewLimit,
+        publicStateUrl: path('app_game_state', {id: game.id}),
         loginUrl: path('app_login'),
     }) }}
 
