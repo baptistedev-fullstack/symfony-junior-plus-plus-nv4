@@ -1,20 +1,23 @@
 import { Controller } from '@hotwired/stimulus';
 import * as Turbo from '@hotwired/turbo';
+import { Renewal } from '../live/renewal.js';
 
 /*
  * Le direct d'une page : surveille la connexion au hub Mercure, rattrape ce que la page a manqué, et dit la vérité sur l'état.
  *
  * La page contient un <turbo-mercure-stream-source> (écrit par turbo_stream_from()) : Turbo applique les fragments que le hub
- * envoie. Ce contrôleur ajoute ce qui manque, dans cet ordre de règles :
- *  1. un fragment dont la version est inférieure ou égale à celle de l'écran est ignoré ;
- *  2. à chaque connexion au flux (la première comprise), la page redemande l'état actuel et l'applique par la même règle 1 ;
- *  3. quand la connexion tombe, la page le dit ; au bout de giveUpAfter sans retour, elle dit que le direct est interrompu ;
- *  4. si renewAfter > 0, la page se recharge à l'échéance (le jeton de l'arbitre expire), sans gêner une saisie ;
- *  5. à la déconnexion du contrôleur, plus rien ne reste : écouteur, observateur, minuteries, requête en cours.
+ * envoie. Ce contrôleur ajoute :
+ *  1. la garde de version : un fragment dont la version est inférieure ou égale à celle de l'écran est ignoré ;
+ *  2. le rattrapage : à chaque connexion au flux, la page redemande l'état actuel (stateUrl) et l'applique par la même garde.
+ *     « En direct » n'est écrit qu'après un rattrapage réussi. Un échec, une réponse illisible ou plus de 5 s : l'état reste
+ *     « perdu », nouvel essai après 1, 2, 4, 8 puis 15 s tant que le flux est ouvert ;
+ *  3. quand la connexion tombe, la page le dit ; au bout de giveUpAfter sans retour à « En direct », elle dit que le direct est
+ *     interrompu. Un rattrapage réussi plus tard remet « En direct » ;
+ *  4. le filet : toutes les resyncEvery ms (page visible) et au retour de visibilité, un rattrapage, même sans signe de coupure.
+ *     Il couvre une publication refusée par le hub et une connexion morte sans erreur ;
+ *  5. le renouvellement de la page de l'arbitre avant l'expiration de son jeton (assets/live/renewal.js).
  *
- * L'état de la connexion se lit par l'attribut « connected » de la source, que l'élément pose à l'ouverture du flux et retire à
- * chaque erreur. Jamais par sa propriété interne « es ».
- *
+ * La connexion se lit par l'attribut « connected » de la source, jamais par sa propriété interne « es ».
  * Le texte d'état est écrit ici : sans JavaScript, la page ne prétend pas être en direct.
  */
 const TEXTS = {
@@ -22,12 +25,11 @@ const TEXTS = {
     live: 'En direct',
     lost: 'Connexion perdue, reprise en cours…',
     stopped: 'Direct interrompu.',
+    unavailable: 'Direct indisponible à cette adresse : les scores se mettent à jour toutes les minutes.',
 };
-
-// Tant que l'arbitre agit (champ ou bouton qui a le focus, envoi ou navigation en cours), le rechargement attend.
-const RENEWAL_RETRY_DELAY = 1000;
-// Si la visite de rechargement n'a pas remplacé la page (réseau coupé), nouvel essai.
-const RENEWAL_FAILED_DELAY = 10000;
+const SESSION_EXPIRED_STATUS = 'Score en direct, saisie interrompue.';
+const RETRY_DELAYS = [1000, 2000, 4000, 8000, 15000];
+const ATTEMPT_TIMEOUT = 5000;
 
 /* stimulusFetch: 'lazy' */
 export default class extends Controller {
@@ -36,112 +38,126 @@ export default class extends Controller {
         // L'adresse qui rend l'état actuel, en fragments Turbo Stream.
         stateUrl: String,
         giveUpAfter: { type: Number, default: 30000 },
-        // 0 : jamais.
+        // Un rattrapage périodique, en ms ; 0 : jamais.
+        resyncEvery: { type: Number, default: 60000 },
+        // Page de l'arbitre : recharger après renewAfter ms (0 : jamais), en attendant au plus renewLimit ms une saisie en cours.
         renewAfter: { type: Number, default: 0 },
-        // Où reconnecter l'arbitre quand sa session a expiré (page de l'arbitre seulement).
+        renewLimit: { type: Number, default: 0 },
+        // Où reconnecter l'arbitre quand sa session a expiré.
         loginUrl: String,
     };
 
     connect() {
         this.gone = false;
+        this.halted = false;
+        this.sessionExpired = false;
         this.state = null;
         this.pending = null;
+        this.attempt = 0;
         this.giveUpTimer = null;
-        this.renewTimer = null;
-        this.restoreFlashes = null;
+        this.retryTimer = null;
+        this.resyncTimer = null;
+        this.renewal = null;
         this.source = this.element.querySelector('turbo-mercure-stream-source');
 
-        // Règle 1 : la garde de version.
         this.guard = (event) => this.guardVersion(event);
         document.addEventListener('turbo:before-stream-render', this.guard);
+        this.onVisibility = () => this.visibilityChanged();
+        document.addEventListener('visibilitychange', this.onVisibility);
 
         // Une page montrée par le retour arrière sort de la copie gardée par Turbo, avec l'état et l'attribut « connected » du moment
         // où elle a été quittée. Le serveur n'écrit jamais data-live-state : s'il est là, ils sont périmés. Les retirer ne risque rien :
         // si le flux est vraiment ouvert, la source remet « connected » aussitôt.
         if (this.element.hasAttribute('data-live-state')) {
-            this.source?.removeAttribute('connected');
-            this.element.removeAttribute('data-live-session');
-            if (this.hasSessionTarget) {
-                this.sessionTarget.hidden = true;
-                this.sessionTarget.replaceChildren();
+            // Sur la page de l'arbitre, une copie restaurée porte un cookie peut-être périmé : un nouveau chargement, tout de suite.
+            if (this.renewAfterValue > 0) {
+                this.gone = true;
+                Turbo.visit(window.location.href, { action: 'replace' });
+
+                return;
             }
+            this.source?.removeAttribute('connected');
+            this.hideNotice();
         }
 
-        this.setState('connecting');
-        if (this.source) {
-            this.observer = new MutationObserver((records) => this.connectionChanged(records));
-            this.observer.observe(this.source, { attributes: true, attributeFilter: ['connected'], attributeOldValue: true });
-        }
-        if (this.source?.hasAttribute('connected')) {
-            this.connected();
-        } else {
-            this.startGivingUp();
-        }
+        this.scheduleResync();
 
-        this.scheduleRenewal();
-    }
-
-    disconnect() {
-        // Règle 5.
-        this.gone = true;
-        document.removeEventListener('turbo:before-stream-render', this.guard);
-        this.observer?.disconnect();
-        this.observer = null;
-        clearTimeout(this.giveUpTimer);
-        clearTimeout(this.renewTimer);
-        this.pending?.abort();
-        this.pending = null;
-        if (this.restoreFlashes) {
-            document.removeEventListener('turbo:before-render', this.restoreFlashes);
-            this.restoreFlashes = null;
-        }
-    }
-
-    // Règle 1. Contrôlé deux fois : à l'arrivée du fragment, puis juste avant son rendu (Turbo attend un affichage entre les deux,
-    // pendant lequel un fragment plus récent peut passer devant).
-    guardVersion(event) {
-        const stream = event.target;
-        if (this.isStale(stream)) {
-            event.preventDefault();
+        // Sans source (la page de l'arbitre sur un autre hôte que le hub : pas de cookie possible), il n'y a rien à surveiller ni
+        // à renouveler. Seul le filet périodique met la page à jour.
+        if (!this.source) {
+            this.setState('unavailable');
 
             return;
         }
 
+        this.setState('connecting');
+        this.observer = new MutationObserver((records) => this.connectionChanged(records));
+        this.observer.observe(this.source, { attributes: true, attributeFilter: ['connected'], attributeOldValue: true });
+        this.startGivingUp();
+        if (this.renewAfterValue > 0) {
+            this.renewal = new Renewal({ after: this.renewAfterValue, limit: this.renewLimitValue });
+            this.renewal.start();
+        }
+        if (this.source.hasAttribute('connected')) {
+            this.connected();
+        }
+    }
+
+    disconnect() {
+        this.gone = true;
+        document.removeEventListener('turbo:before-stream-render', this.guard);
+        document.removeEventListener('visibilitychange', this.onVisibility);
+        this.observer?.disconnect();
+        this.observer = null;
+        clearTimeout(this.giveUpTimer);
+        clearTimeout(this.resyncTimer);
+        this.cancelAttempts();
+        this.renewal?.stop();
+        this.renewal = null;
+        // Turbo a déjà pris sa copie de la page : ce retrait ne sert qu'à un élément reconnecté, qui doit repartir à neuf.
+        this.element.removeAttribute('data-live-state');
+    }
+
+    // --- Règle 1 : la garde de version, contrôlée à l'arrivée puis juste avant le rendu (Turbo attend un affichage entre les deux,
+    // pendant lequel un fragment plus récent peut passer devant).
+    guardVersion(event) {
+        if (this.isStale(event.target)) {
+            event.preventDefault();
+
+            return;
+        }
         const render = event.detail.render;
         event.detail.render = (element) => (this.isStale(element) ? undefined : render(element));
     }
 
+    // Ignoré si l'écran a une version et que le fragment n'en a pas une plus grande. Sans version à l'écran, rien à comparer.
     isStale(stream) {
-        if (!stream.hasAttribute('data-version')) {
+        const current = versionOf(document.getElementById(stream.getAttribute('target') ?? ''));
+        if (null === current) {
             return false;
         }
-        const current = document.getElementById(stream.getAttribute('target') ?? '')?.dataset.version;
-        if (current === undefined) {
-            return false;
-        }
+        const incoming = versionOf(stream);
 
-        return !(Number(stream.dataset.version) > Number(current));
+        return null === incoming || incoming <= current;
     }
 
-    // Règles 2 et 3. Plusieurs changements peuvent arriver ensemble : une apparition (oldValue nul) suivie d'une disparition vaut
-    // « perdu », une disparition suivie d'une apparition vaut « connecté » (donc un rattrapage : des messages ont pu être manqués).
+    // --- La connexion. Plusieurs changements peuvent arriver ensemble : une disparition suivie d'une apparition vaut « connecté »
+    // (des messages ont pu être manqués : rattrapage), une apparition suivie d'une disparition vaut « perdu ».
     connectionChanged(records) {
-        const present = this.source.hasAttribute('connected');
-        const appeared = records.some((record) => record.oldValue === null);
-        if (!present) {
+        if (!this.source.hasAttribute('connected')) {
             this.lost();
-        } else if (appeared) {
+        } else if (records.some((record) => record.oldValue === null)) {
             this.connected();
         }
     }
 
     connected() {
-        this.stopGivingUp();
-        this.setState('live');
+        this.attempt = 0;
         this.catchUp();
     }
 
     lost() {
+        this.cancelAttempts();
         if (this.state !== 'stopped') {
             this.setState('lost');
         }
@@ -149,7 +165,7 @@ export default class extends Controller {
     }
 
     startGivingUp() {
-        if (this.giveUpTimer) {
+        if (this.giveUpTimer || this.halted) {
             return;
         }
         this.giveUpTimer = setTimeout(() => {
@@ -163,37 +179,19 @@ export default class extends Controller {
         this.giveUpTimer = null;
     }
 
-    setState(state) {
-        if (state === this.state) {
-            return;
-        }
-        this.state = state;
-        this.element.dataset.liveState = state;
-        if (!this.hasStatusTarget) {
-            return;
-        }
-        if ('stopped' === state) {
-            const link = document.createElement('a');
-            link.href = window.location.href;
-            // Un vrai rechargement : une visite Turbo vers la même adresse ne referait pas la connexion.
-            link.dataset.turbo = 'false';
-            link.textContent = 'Recharger la page';
-            this.statusTarget.replaceChildren(TEXTS.stopped, ' ', link);
-        } else {
-            this.statusTarget.textContent = TEXTS[state];
-        }
-    }
-
-    // Règle 2. Une seule demande à la fois : une nouvelle connexion abandonne celle qui court encore et en lance une autre.
-    // Ce qui arrive après la déconnexion du contrôleur est ignoré (règle 5).
+    // --- Règle 2 : le rattrapage. Un seul à la fois : un nouveau abandonne l'ancien. Ce qui arrive après la déconnexion du
+    // contrôleur ou après l'abandon est ignoré.
     async catchUp() {
-        if (!this.hasStateUrlValue) {
+        if (!this.hasStateUrlValue || this.halted) {
             return;
         }
-        this.pending?.abort();
+        this.renewal?.check();
+        this.cancelAttempts();
         const pending = new AbortController();
         this.pending = pending;
+        const timeout = setTimeout(() => pending.abort(), ATTEMPT_TIMEOUT);
 
+        let outcome = { kind: 'failed' };
         try {
             const response = await fetch(this.stateUrlValue, {
                 signal: pending.signal,
@@ -204,97 +202,162 @@ export default class extends Controller {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             });
             if ('opaqueredirect' === response.type || (response.status >= 300 && response.status < 400)) {
-                this.sessionMayHaveExpired();
-
-                return;
+                outcome = { kind: 'redirect' };
+            } else if (403 === response.status || 404 === response.status) {
+                outcome = { kind: 'gone', status: response.status };
+            } else if (200 === response.status && response.headers.get('Content-Type')?.includes('turbo-stream')) {
+                outcome = { kind: 'ok', fragments: await response.text() };
             }
-            if (200 !== response.status || !response.headers.get('Content-Type')?.includes('turbo-stream')) {
-                // Rien à afficher ; nouvel essai à la prochaine connexion.
-                return;
-            }
-            const fragments = await response.text();
-            if (pending.signal.aborted || this.gone) {
-                return;
-            }
-            this.clearSessionNotice();
-            Turbo.renderStreamMessage(fragments);
         } catch {
-            // Coupure pendant la demande, ou demande abandonnée : nouvel essai à la prochaine connexion.
+            // Coupure, délai dépassé ou demande abandonnée : voir ci-dessous.
         } finally {
-            if (this.pending === pending) {
-                this.pending = null;
+            clearTimeout(timeout);
+        }
+        if (this.gone || this.pending !== pending) {
+            return;
+        }
+        this.pending = null;
+        this.settle(outcome);
+    }
+
+    settle(outcome) {
+        if ('ok' === outcome.kind) {
+            const sessionBack = this.sessionExpired;
+            this.sessionExpired = false;
+            this.hideNotice();
+            Turbo.renderStreamMessage(outcome.fragments);
+            this.attempt = 0;
+            this.succeeded();
+            if (sessionBack) {
+                this.renewal?.resume();
             }
+        } else if ('redirect' === outcome.kind) {
+            // Le flux public marche encore, la saisie non : ni « En direct » seul, ni un essai de plus.
+            this.sessionExpired = true;
+            this.renewal?.suspend();
+            this.showNotice('expired');
+            this.succeeded();
+        } else if ('gone' === outcome.kind) {
+            // Plus de droit (403) ou plus de match (404) : réessayer ne servirait à rien, la page le dit.
+            this.halted = true;
+            this.stopGivingUp();
+            clearTimeout(this.resyncTimer);
+            this.showNotice(403 === outcome.status ? 'forbidden' : 'missing');
+            this.setState('stopped');
+        } else {
+            this.failed();
         }
     }
 
-    sessionMayHaveExpired() {
-        if (this.gone || !this.hasLoginUrlValue || !this.hasSessionTarget) {
+    // « En direct » seulement si le flux est ouvert ET que l'état vient d'être rattrapé. Flux fermé : l'état reste « perdu ».
+    succeeded() {
+        if (this.source?.hasAttribute('connected')) {
+            this.stopGivingUp();
+            this.setState('live');
+        }
+    }
+
+    failed() {
+        if (!this.source?.hasAttribute('connected')) {
             return;
         }
-        // La page ne se recharge plus d'elle-même : elle dit pourquoi, et propose de se reconnecter.
-        clearTimeout(this.renewTimer);
-        this.element.dataset.liveSession = 'expired';
-        const link = document.createElement('a');
-        link.href = this.loginUrlValue;
-        link.textContent = 'Se reconnecter';
-        this.sessionTarget.replaceChildren('Votre session a expiré : le panneau de saisie n\'est plus à jour. ', link);
+        if ('live' === this.state || 'connecting' === this.state) {
+            this.setState('lost');
+            this.startGivingUp();
+        }
+        const delay = RETRY_DELAYS[Math.min(this.attempt, RETRY_DELAYS.length - 1)];
+        ++this.attempt;
+        this.retryTimer = setTimeout(() => {
+            this.retryTimer = null;
+            this.catchUp();
+        }, delay);
+    }
+
+    cancelAttempts() {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = null;
+        this.pending?.abort();
+        this.pending = null;
+    }
+
+    // --- Règle 4 : le filet.
+    scheduleResync() {
+        if (this.resyncEveryValue > 0) {
+            this.resyncTimer = setTimeout(() => this.resync(), this.resyncEveryValue);
+        }
+    }
+
+    resync() {
+        this.scheduleResync();
+        if (!document.hidden && !this.pending && !this.retryTimer) {
+            this.catchUp();
+        }
+    }
+
+    visibilityChanged() {
+        if (!document.hidden) {
+            this.catchUp();
+        }
+    }
+
+    // --- Ce que la page dit.
+    setState(state) {
+        if (state !== this.state) {
+            this.state = state;
+            this.element.dataset.liveState = state;
+        }
+        this.paintStatus();
+    }
+
+    paintStatus() {
+        if (!this.hasStatusTarget) {
+            return;
+        }
+        if ('stopped' === this.state) {
+            const link = document.createElement('a');
+            link.href = window.location.href;
+            // Un vrai rechargement : une visite Turbo vers la même adresse ne referait pas la connexion.
+            link.dataset.turbo = 'false';
+            link.textContent = 'Recharger la page';
+            this.statusTarget.replaceChildren(TEXTS.stopped, ' ', link);
+        } else {
+            this.statusTarget.textContent = 'live' === this.state && this.sessionExpired ? SESSION_EXPIRED_STATUS : TEXTS[this.state];
+        }
+    }
+
+    showNotice(kind) {
+        if (this.gone || !this.hasSessionTarget) {
+            return;
+        }
+        const notices = {
+            expired: 'Votre session a expiré : le panneau de saisie n\'est plus à jour. ',
+            forbidden: 'Vous n\'avez plus accès à ce panneau.',
+            missing: 'Ce match n\'existe plus.',
+        };
+        const content = [notices[kind]];
+        if ('expired' === kind && this.hasLoginUrlValue) {
+            const link = document.createElement('a');
+            link.href = this.loginUrlValue;
+            link.textContent = 'Se reconnecter';
+            content.push(link);
+        }
+        this.element.dataset.liveSession = kind;
+        this.sessionTarget.replaceChildren(...content);
         this.sessionTarget.hidden = false;
     }
 
-    clearSessionNotice() {
-        if (!this.hasSessionTarget || this.sessionTarget.hidden) {
-            return;
-        }
+    hideNotice() {
         this.element.removeAttribute('data-live-session');
-        this.sessionTarget.hidden = true;
-        this.sessionTarget.replaceChildren();
-    }
-
-    // Règle 4.
-    scheduleRenewal() {
-        if (this.renewAfterValue > 0) {
-            this.renewTimer = setTimeout(() => this.renew(), this.renewAfterValue);
+        if (this.hasSessionTarget) {
+            this.sessionTarget.hidden = true;
+            this.sessionTarget.replaceChildren();
         }
     }
+}
 
-    renew() {
-        if (this.isActing()) {
-            this.renewTimer = setTimeout(() => this.renew(), RENEWAL_RETRY_DELAY);
+// Le numéro de version d'un élément (un fragment ou la cible qu'il remplace) ; null s'il n'en a pas ou s'il n'est pas un nombre entier.
+function versionOf(element) {
+    const value = element?.getAttribute('data-version') ?? null;
 
-            return;
-        }
-        this.carryFlashes();
-        Turbo.visit(window.location.href, { action: 'replace' });
-        // Si la page est remplacée, ce contrôleur se déconnecte et la minuterie disparaît avec lui.
-        this.renewTimer = setTimeout(() => this.renew(), RENEWAL_FAILED_DELAY);
-    }
-
-    // L'arbitre est en train d'agir : un champ ou un bouton a le focus, un formulaire part, ou une navigation est en cours.
-    isActing() {
-        if (document.querySelector('[aria-busy="true"]')) {
-            return true;
-        }
-        const active = document.activeElement;
-
-        return !!active && active.matches('input, select, textarea, button, [contenteditable]') && !!active.closest('main');
-    }
-
-    // Un message flash n'existe que dans la page où il s'affiche : le serveur le supprime dès qu'il est lu. Le recharger sans lui
-    // l'effacerait peut-être avant que l'arbitre ne l'ait lu. Il est donc recopié dans la nouvelle page.
-    carryFlashes() {
-        if (this.restoreFlashes) {
-            document.removeEventListener('turbo:before-render', this.restoreFlashes);
-            this.restoreFlashes = null;
-        }
-        const flashes = Array.from(document.querySelectorAll('main .flash'), (flash) => flash.cloneNode(true));
-        if (0 === flashes.length) {
-            return;
-        }
-        this.restoreFlashes = (event) => {
-            document.removeEventListener('turbo:before-render', this.restoreFlashes);
-            this.restoreFlashes = null;
-            event.detail.newBody.querySelector('main')?.prepend(...flashes);
-        };
-        document.addEventListener('turbo:before-render', this.restoreFlashes);
-    }
+    return null !== value && /^\d+$/.test(value) ? Number(value) : null;
 }

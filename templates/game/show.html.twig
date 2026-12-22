@@ -6,8 +6,8 @@
     <h1>{{ game.homeTeam }} - {{ game.awayTeam }}</h1>
 
     {# La zone annoncée par les lecteurs d'écran (aria-live) entoure l'élément remplacé par le flux, sans en faire partie : une zone
-       remplacée elle-même ne serait pas annoncée. Avec « morph », seul le texte qui change est modifié : c'est lui qui est annoncé. #}
-    <div class="score-announced" aria-live="polite" aria-atomic="true">
+       remplacée elle-même ne serait pas annoncée. Avec « morph », seul le texte qui change est modifié, et aria-atomic="false" n'annonce que lui (le score, l'état), pas la date. #}
+    <div class="score-announced" aria-live="polite" aria-atomic="false">
         {{ include('game/_score.html.twig') }}
     </div>
 

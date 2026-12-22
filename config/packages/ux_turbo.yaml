@@ -3,3 +3,10 @@
 framework:
     csrf_protection:
         check_header: true
+
+turbo:
+    mercure:
+        # La page de l'arbitre ouverte sur un autre hôte que celui du hub (localhost au lieu de 127.0.0.1) ne peut pas poser le cookie
+        # Mercure : sans cette option, c'est une erreur 500. Avec elle, la page s'affiche sans source, un avertissement va au journal,
+        # et le contrôleur « live » dit que le direct est indisponible à cette adresse.
+        ignore_cookie_domain_errors: true

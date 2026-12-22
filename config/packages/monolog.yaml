@@ -46,6 +46,14 @@ when@prod:
                 path: php://stderr
                 level: debug
                 formatter: monolog.formatter.json
+            # Les erreurs du canal « security » restent au journal, seules : à ce niveau, aucun message ne porte l'adresse d'un membre
+            # (celles-ci sont en debug et en info). Pas de tampon : fingers_crossed viderait aussi les messages debug et info.
+            security:
+                type: stream
+                path: php://stderr
+                level: error
+                channels: [security]
+                formatter: monolog.formatter.json
             console:
                 type: console
                 process_psr_3_messages: false

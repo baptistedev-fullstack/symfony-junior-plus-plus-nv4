@@ -12,8 +12,6 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class GameController extends AbstractController
 {
-    private const string ID = '[1-9]\d{0,9}';
-
     #[Route('/', name: 'app_game_index', methods: ['GET'])]
     public function index(GameRepository $games): Response
     {
@@ -33,7 +31,7 @@ final class GameController extends AbstractController
         )));
     }
 
-    #[Route('/matchs/{id}', name: 'app_game_show', requirements: ['id' => self::ID], methods: ['GET'])]
+    #[Route('/matchs/{id}', name: 'app_game_show', requirements: ['id' => GameRepository::ID_PATTERN], methods: ['GET'])]
     public function show(string $id, GameRepository $games): Response
     {
         $game = $this->findGame($id, $games);
@@ -41,7 +39,7 @@ final class GameController extends AbstractController
         return $this->render('game/show.html.twig', ['game' => $game, 'topics' => [GameTopics::game((int) $game->getId())]]);
     }
 
-    #[Route('/matchs/{id}/etat', name: 'app_game_state', requirements: ['id' => self::ID], methods: ['GET'])]
+    #[Route('/matchs/{id}/etat', name: 'app_game_state', requirements: ['id' => GameRepository::ID_PATTERN], methods: ['GET'])]
     public function state(string $id, GameRepository $games): Response
     {
         return new TurboStreamResponse($this->renderView('live/score.stream.html.twig', ['game' => $this->findGame($id, $games)]));
@@ -49,11 +47,6 @@ final class GameController extends AbstractController
 
     private function findGame(string $id, GameRepository $games): Game
     {
-        $game = (int) $id <= Game::MAX_ID ? $games->find((int) $id) : null;
-        if (!$game instanceof Game) {
-            throw $this->createNotFoundException();
-        }
-
-        return $game;
+        return $games->findByPublicId($id) ?? throw $this->createNotFoundException();
     }
 }

@@ -20,4 +20,18 @@ class MonologConfigTest extends TestCase
         $this->assertContains('!security', $main['channels']);
         $this->assertContains('!deprecation', $main['channels']);
     }
+
+    public function testSecurityErrorsStillReachTheProdLogWithoutTheMemberAddress(): void
+    {
+        $handlers = Yaml::parseFile(__DIR__.'/../../config/packages/monolog.yaml')['when@prod']['monolog']['handlers'];
+
+        // Un gestionnaire à part, sans tampon : un tampon (fingers_crossed) viderait aussi les messages « debug » et « info », où
+        // le canal security écrit l'adresse du membre. Au niveau « error » seulement : jamais ces messages.
+        $security = $handlers['security'];
+        $this->assertSame('stream', $security['type']);
+        $this->assertSame('php://stderr', $security['path']);
+        $this->assertSame('error', $security['level']);
+        $this->assertSame(['security'], $security['channels']);
+        $this->assertSame('monolog.formatter.json', $security['formatter']);
+    }
 }

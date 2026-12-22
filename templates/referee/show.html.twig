@@ -2,6 +2,12 @@
 
 {% block title %}Saisie : {{ game.homeTeam }} - {{ game.awayTeam }} - Scores en direct{% endblock %}
 
+{% block javascripts %}
+    {{ parent() }}
+    {# Jamais gardée par Turbo : une copie montrée au retour arrière porterait un cookie Mercure peut-être proche de l'expiration. #}
+    {{ turbo_exempts_page_from_cache() }}
+{% endblock %}
+
 {% block body %}
     <h1>Saisie : {{ game.homeTeam }} - {{ game.awayTeam }}</h1>
 
@@ -11,7 +17,9 @@
     {{ include('live/_source.html.twig', {
         stateUrl: path('app_referee_state', {id: game.id}),
         private: true,
+        subscribe: subscribe,
         renewAfter: renewAfter,
+        renewLimit: renewLimit,
         loginUrl: path('app_login'),
     }) }}
 

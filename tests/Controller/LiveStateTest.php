@@ -185,10 +185,10 @@ class LiveStateTest extends GameWebTestCase
         }
     }
 
-    public function testRefereeCookieIsHttpOnlyAndLimitedToItsTopics(): void
+    public function testRefereeCookieIsHttpOnlyAndLimitedToTheGameTopicsAndTheRefereeingOnes(): void
     {
         $id = $this->gameId('Lyon', 'Nantes');
-        $other = $this->gameId('Marseille', 'Lille');
+        $ids = array_map(fn (array $game): int => $this->gameId(...$game), [['Lyon', 'Nantes'], ['Racing d\'Arras & Artois', 'AS Saint-Étienne'], ['Marseille', 'Lille'], ['Bordeaux', 'Toulouse'], ['Rennes', 'Monaco']]);
         $this->client->loginUser($this->member('karim@example.com'));
 
         $crawler = $this->client->request('GET', '/arbitre/matchs/'.$id);
@@ -208,14 +208,50 @@ class LiveStateTest extends GameWebTestCase
         $lifetime = $cookie->getExpiresTime() - (new \DateTimeImmutable())->getTimestamp();
         $this->assertEqualsWithDelta(3600, $lifetime, 30);
 
-        // Le jeton : s'abonner à ces deux sujets, et à aucun autre ; aucun droit de publier.
+        // Le jeton : s'abonner au score de CE match et au canal d'arbitrage de TOUS les matchs (le cookie est unique par navigateur :
+        // deux onglets sur deux matchs, ou un retour arrière vers un autre match, ne doivent pas se priver du panneau l'un de l'autre).
+        // Rien d'autre, aucun droit de publier. La page n'écoute que ses deux sujets (la source ci-dessus).
         $claims = json_decode((string) base64_decode(strtr(explode('.', (string) $cookie->getValue())[1], '-_', '+/')), true, flags: \JSON_THROW_ON_ERROR);
         $grants = $claims['authorization_details'];
         $this->assertCount(1, $grants);
         $this->assertSame(['subscribe'], $grants[0]['actions']);
-        $this->assertEqualsCanonicalizing([['match' => GameTopics::game($id)], ['match' => GameTopics::refereeing($id)]], $grants[0]['topics']);
-        $this->assertStringNotContainsString((string) $other, json_encode($claims, \JSON_THROW_ON_ERROR));
+        $expected = [['match' => GameTopics::game($id)], ...array_map(static fn (int $game): array => ['match' => GameTopics::refereeing($game)], $ids)];
+        $this->assertEqualsCanonicalizing($expected, $grants[0]['topics']);
+        $this->assertStringNotContainsString('"'.GameTopics::game($ids[2]).'"', json_encode($claims, \JSON_THROW_ON_ERROR), 'Le score public des autres matchs n\'y est pas.');
+        $this->assertLessThan(3000, \strlen((string) $cookie->getValue()), 'Un cookie de plus de 4 Ko est refusé en silence par le navigateur.');
         $this->assertEqualsWithDelta(3600, $claims['exp'] - (new \DateTimeImmutable())->getTimestamp(), 30);
+    }
+
+    public function testTheRefereePageIsNeverKeptByTurbo(): void
+    {
+        $id = $this->gameId('Lyon', 'Nantes');
+        $this->client->loginUser($this->member('karim@example.com'));
+
+        // Une copie gardée serait montrée au retour arrière avec le cookie d'alors, qui peut être proche de l'expiration.
+        $crawler = $this->client->request('GET', '/arbitre/matchs/'.$id);
+        $this->assertSame('no-cache', $crawler->filter('meta[name="turbo-cache-control"]')->attr('content'));
+
+        $crawler = $this->client->request('GET', '/matchs/'.$id);
+        $this->assertCount(0, $crawler->filter('meta[name="turbo-cache-control"]'), 'Les pages publiques restent gardées : le retour arrière y est instantané.');
+    }
+
+    public function testTheRefereePageOnAnotherHostThanTheHubWorksWithoutLive(): void
+    {
+        $id = $this->gameId('Lyon', 'Nantes');
+        $this->client->loginUser($this->member('karim@example.com'));
+
+        // Le hub est sur « localhost » (MERCURE_PUBLIC_URL) : le cookie de l'arbitre ne peut pas être posé pour cet hôte-ci.
+        $crawler = $this->client->request('GET', '/arbitre/matchs/'.$id, server: ['HTTP_HOST' => '127.0.0.1']);
+
+        $this->assertResponseIsSuccessful();
+        $this->assertStringContainsString('2 - 1', $crawler->filter('#score-'.$id)->text());
+        $this->assertCount(1, $crawler->filter('#panel-'.$id));
+        $this->assertCount(1, $crawler->filter('#but-domicile-'.$id), 'La saisie marche sans le direct.');
+        $this->assertCount(0, $crawler->filter('turbo-mercure-stream-source'));
+        $names = array_map(static fn (Cookie $cookie) => $cookie->getName(), $this->client->getResponse()->headers->getCookies());
+        $this->assertNotContains('mercure_access_token', $names);
+        // Le contrôleur est là : c'est lui qui dit que le direct est indisponible (sans source, sans minuterie).
+        $this->assertCount(1, $crawler->filter('[data-controller="live"]'));
     }
 
     public function testNoOtherPagePutsTheRefereeCookie(): void
@@ -241,6 +277,11 @@ class LiveStateTest extends GameWebTestCase
         $this->assertSame(3000, $renewAfter);
         // Une marge de dix minutes : le temps d'attendre la fin d'une saisie, sans que le jeton expire.
         $this->assertLessThanOrEqual($lifetime - 600, $renewAfter);
+        // Plafond de l'attente d'une saisie en cours : entre le renouvellement et l'expiration.
+        $renewLimit = $container->getParameter('app.live.renew_limit');
+        $this->assertSame(3300, $renewLimit);
+        $this->assertGreaterThan($renewAfter, $renewLimit);
+        $this->assertLessThan($lifetime, $renewLimit);
 
         $this->client->loginUser($this->member('karim@example.com'));
         $crawler = $this->client->request('GET', '/arbitre/matchs/'.$id);
@@ -248,6 +289,7 @@ class LiveStateTest extends GameWebTestCase
         $root = $crawler->filter('[data-controller="live"]');
         $this->assertSame((string) ($renewAfter * 1000), $root->attr('data-live-renew-after-value'), 'En millisecondes, lu du même réglage.');
         $this->assertLessThan($lifetime * 1000, (int) $root->attr('data-live-renew-after-value'));
+        $this->assertSame((string) ($renewLimit * 1000), $root->attr('data-live-renew-limit-value'));
     }
 
     public function testEachPageGivesItsStateAddressAndTheValuesOfTheController(): void
@@ -255,12 +297,12 @@ class LiveStateTest extends GameWebTestCase
         $id = $this->gameId('Lyon', 'Nantes');
         $this->client->loginUser($this->member('karim@example.com'));
         $pages = [
-            '/' => ['/etat', '0'],
-            '/matchs/'.$id => ['/matchs/'.$id.'/etat', '0'],
-            '/arbitre/matchs/'.$id => ['/arbitre/matchs/'.$id.'/etat', '3000000'],
+            '/' => ['/etat', '0', '0'],
+            '/matchs/'.$id => ['/matchs/'.$id.'/etat', '0', '0'],
+            '/arbitre/matchs/'.$id => ['/arbitre/matchs/'.$id.'/etat', '3000000', '3300000'],
         ];
 
-        foreach ($pages as $path => [$state, $renew]) {
+        foreach ($pages as $path => [$state, $renew, $limit]) {
             $crawler = $this->client->request('GET', $path);
 
             $root = $crawler->filter('[data-controller="live"]');
@@ -268,6 +310,9 @@ class LiveStateTest extends GameWebTestCase
             $this->assertSame($state, $root->attr('data-live-state-url-value'), $path);
             $this->assertSame('30000', $root->attr('data-live-give-up-after-value'), $path);
             $this->assertSame($renew, $root->attr('data-live-renew-after-value'), $path);
+            $this->assertSame($limit, $root->attr('data-live-renew-limit-value'), $path);
+            // Le filet : une demande d'état par minute, même quand rien ne dit que le flux a manqué quelque chose.
+            $this->assertSame('60000', $root->attr('data-live-resync-every-value'), $path);
             $this->assertCount(1, $root->filter('turbo-mercure-stream-source'), 'La source est dans la racine du contrôleur : '.$path);
         }
         $this->assertSame('/connexion', $crawler->filter('[data-controller="live"]')->attr('data-live-login-url-value'));
@@ -305,6 +350,8 @@ class LiveStateTest extends GameWebTestCase
         $zone = $crawler->filter('[aria-live]');
         $this->assertCount(1, $zone);
         $this->assertSame('polite', $zone->attr('aria-live'));
+        // Seul le texte qui change est annoncé (le score, l'état), pas la date du match à chaque but.
+        $this->assertSame('false', $zone->attr('aria-atomic'));
         // La zone entoure l'élément que le flux remplace : elle n'est pas remplacée elle-même, sinon rien ne serait annoncé.
         $this->assertCount(1, $zone->filter('#score-'.$id));
         $this->assertNull($zone->attr('id'));
