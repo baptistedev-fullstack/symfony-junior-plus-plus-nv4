@@ -36,7 +36,7 @@ class GamePagesTest extends GameWebTestCase
     public function testPublicPagesStartNoSession(): void
     {
         $id = $this->gameId('Lyon', 'Nantes');
-        foreach (['/', '/matchs/'.$id, '/matchs/999999'] as $path) {
+        foreach (['/', '/matchs/'.$id, '/matchs/999999', '/connexion'] as $path) {
             $this->client->request('GET', $path);
 
             // Une session démarrée poserait un cookie : les pages publiques n'en démarrent aucune.
@@ -104,8 +104,12 @@ class GamePagesTest extends GameWebTestCase
         // Rendu hors requête, comme le fera le hub : ni app, ni requête, ni utilisateur.
         $alone = static::getContainer()->get(Environment::class)->render('game/_score.html.twig', ['game' => $game]);
 
+        $this->client->loginUser($this->member('karim@example.com'));
+        $asMember = $this->client->request('GET', '/matchs/'.$id)->filter('#score-'.$id)->outerHtml();
+
         $this->assertSame($onList, $onPage);
         $this->assertSame($onList, trim($alone));
+        $this->assertSame($onList, $asMember, 'Le même fragment pour un membre connecté.');
         $this->assertStringStartsWith(\sprintf('<div id="score-%d" data-version="%d"', $id, $game->getVersion()), $onList);
     }
 
@@ -147,7 +151,10 @@ class GamePagesTest extends GameWebTestCase
             $this->client->request('GET', $path);
             $html = (string) $this->client->getResponse()->getContent();
 
-            $this->assertDoesNotMatchRegularExpression('/(?:src|href|action)="(?:https?:)?\/\/|url\(|@import|jspm|jsdelivr|unpkg/i', $html, $path);
+            // Toute URL absolue ou relative au protocole, entre guillemets ou apostrophes, dans un attribut, l'importmap ou le CSS en ligne.
+            // Seul l'espace de noms SVG de l'icône « data: » est exclu : c'est un identifiant, pas une requête.
+            $withoutNamespace = str_replace('http://www.w3.org/2000/svg', '', $html);
+            $this->assertDoesNotMatchRegularExpression('~(?:https?:)?//[a-z0-9.-]+\.[a-z]{2,}|https?:|url\(|@import~i', $withoutNamespace, $path);
         }
         // Le polyfill de l'importmap viendrait d'un autre site : il est désactivé.
         $this->client->request('GET', '/');

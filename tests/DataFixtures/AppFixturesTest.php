@@ -47,7 +47,7 @@ class AppFixturesTest extends KernelTestCase
                 ++$replayed;
             }
             $this->assertSame([$game->getStatus(), $game->getHomeScore(), $game->getAwayScore()], [$replay->getStatus(), $replay->getHomeScore(), $replay->getAwayScore()], $game->getHomeTeam());
-            // Un enregistrement par action, plus l'insertion : la même règle que la saisie de l'arbitre.
+            // Un enregistrement par action, plus l'insertion : la version compte les enregistrements, et chaque action a le sien.
             $this->assertSame(1 + \count($journal), $game->getVersion(), $game->getHomeTeam());
             $this->assertSame([] === $journal, GameStatus::Scheduled === $game->getStatus(), $game->getHomeTeam());
         }

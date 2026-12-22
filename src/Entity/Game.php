@@ -32,7 +32,7 @@ class Game
     private int $awayScore = 0;
 
     /**
-     * Compte les enregistrements : Doctrine refuse d'écraser un match modifié entre-temps (OptimisticLockException).
+     * Compte les enregistrements (pas les actions : deux apply() avant un flush() ne montent la version que d'un cran) : Doctrine refuse d'écraser un match modifié entre-temps (OptimisticLockException).
      */
     #[ORM\Column(type: Types::INTEGER)]
     #[ORM\Version]

@@ -13,7 +13,7 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 /**
  * Données de démonstration, sans hasard et à horloge fixe : deux chargements donnent les mêmes matchs.
  * Chaque match est joué action par action, comme le fera la saisie de l'arbitre : le journal mène au score,
- * et la version du match compte un enregistrement par action.
+ * et la version du match compte les enregistrements (un par action ici, car chaque action a son flush()).
  */
 class AppFixtures extends Fixture
 {
@@ -55,7 +55,7 @@ class AppFixtures extends Fixture
     }
 
     /**
-     * Joue un match action par action. Chaque action est enregistrée seule : la version du match monte d'un cran à chaque fois.
+     * Joue un match action par action. Chaque action est enregistrée seule, par son propre flush() : la version, qui compte les enregistrements, monte d'un cran à chaque fois.
      *
      * @param list<array{ScoreAction, Member, int}> $steps l'action, l'arbitre, et les minutes écoulées depuis le coup d'envoi
      */
