@@ -1,4 +1,7 @@
 mercure:
+    # Durée du cookie de l'arbitre, et du jeton qu'il porte (« exp »), en secondes. La page de l'arbitre se recharge avant :
+    # voir app.live.renew_after dans config/services.yaml.
+    default_cookie_lifetime: '%app.mercure.cookie_lifetime%'
     hubs:
         default:
             # L'adresse par laquelle l'application publie (depuis le conteneur : le hub est dans le même processus que le site).

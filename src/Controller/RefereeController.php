@@ -6,10 +6,13 @@ use App\Entity\Game;
 use App\Game\ScoreAction;
 use App\Game\Scorekeeper;
 use App\Game\ScoreRefused;
+use App\Live\GameTopics;
 use App\Live\LivePublisher;
+use App\Live\TurboStreamResponse;
 use App\Repository\GameRepository;
 use App\Repository\ScoreEntryRepository;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -25,14 +28,39 @@ final class RefereeController extends AbstractController
     private const string ID = '[1-9]\d{0,9}';
 
     #[Route('/arbitre/matchs/{id}', name: 'app_referee_game', requirements: ['id' => self::ID], methods: ['GET'])]
-    public function show(string $id, GameRepository $games, ScoreEntryRepository $entries): Response
-    {
-        $game = (int) $id <= Game::MAX_ID ? $games->find((int) $id) : null;
-        if (!$game instanceof Game) {
-            throw $this->createNotFoundException();
-        }
+    public function show(
+        string $id,
+        GameRepository $games,
+        ScoreEntryRepository $entries,
+        #[Autowire('%app.live.renew_after%')]
+        int $renewAfter,
+    ): Response {
+        $game = $this->findGame($id, $games);
+        $gameId = (int) $game->getId();
 
-        return $this->render('referee/show.html.twig', ['game' => $game, 'entries' => $entries->findLatest($game)]);
+        return $this->render('referee/show.html.twig', [
+            'game' => $game,
+            'entries' => $entries->findLatest($game),
+            // Le score public et le panneau privé : turbo_stream_from() pose le cookie de ces deux sujets, et d'aucun autre.
+            'topics' => [GameTopics::game($gameId), GameTopics::refereeing($gameId)],
+            // Avant l'expiration du cookie, en millisecondes : voir app.live.renew_after dans config/services.yaml.
+            'renewAfter' => $renewAfter * 1000,
+        ]);
+    }
+
+    /**
+     * L'état du match et du panneau pour la page de l'arbitre : les mêmes fragments que ceux du hub (score public, puis panneau privé).
+     * Session expirée : la redirection vers la connexion du pare-feu, jamais un fragment (la page le dit, voir live_controller.js).
+     */
+    #[Route('/arbitre/matchs/{id}/etat', name: 'app_referee_state', requirements: ['id' => self::ID], methods: ['GET'])]
+    public function state(string $id, GameRepository $games, ScoreEntryRepository $entries): Response
+    {
+        $game = $this->findGame($id, $games);
+
+        return new TurboStreamResponse(
+            $this->renderView('live/score.stream.html.twig', ['game' => $game])
+            .$this->renderView('live/panel.stream.html.twig', ['game' => $game, 'entries' => $entries->findLatest($game)]),
+        );
     }
 
     /**
@@ -73,6 +101,16 @@ final class RefereeController extends AbstractController
         }
 
         return $this->redirectToRoute('app_referee_game', ['id' => $gameId], Response::HTTP_SEE_OTHER);
+    }
+
+    private function findGame(string $id, GameRepository $games): Game
+    {
+        $game = (int) $id <= Game::MAX_ID ? $games->find((int) $id) : null;
+        if (!$game instanceof Game) {
+            throw $this->createNotFoundException();
+        }
+
+        return $game;
     }
 
     /**

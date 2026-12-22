@@ -153,7 +153,8 @@ class GamePagesTest extends GameWebTestCase
 
             // Toute URL absolue ou relative au protocole, entre guillemets ou apostrophes, dans un attribut, l'importmap ou le CSS en ligne.
             // Seul l'espace de noms SVG de l'icône « data: » est exclu : c'est un identifiant, pas une requête.
-            $withoutNamespace = str_replace('http://www.w3.org/2000/svg', '', $html);
+            // L'adresse du hub Mercure (source du direct) est celle de ce site-ci : même hôte que la page.
+            $withoutNamespace = str_replace(['http://www.w3.org/2000/svg', 'http://localhost/.well-known/mercure'], '', $html);
             $this->assertDoesNotMatchRegularExpression('~(?:https?:)?//[a-z0-9.-]+\.[a-z]{2,}|https?:|url\(|@import~i', $withoutNamespace, $path);
         }
         // Le polyfill de l'importmap viendrait d'un autre site : il est désactivé.

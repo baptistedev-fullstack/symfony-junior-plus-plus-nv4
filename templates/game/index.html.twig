@@ -5,6 +5,8 @@
 {% block body %}
     <h1>Scores en direct</h1>
 
+    {{ include('live/_source.html.twig', {stateUrl: path('app_game_index_state')}) }}
+
     {% if games %}
         <ul class="games">
             {% for game in games %}

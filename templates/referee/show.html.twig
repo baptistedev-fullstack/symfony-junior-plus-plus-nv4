@@ -7,6 +7,14 @@
 
     {{ include('game/_score.html.twig') }}
 
+    {# « private » : turbo_stream_from() pose le cookie de ces deux sujets seulement, ici et nulle part ailleurs. #}
+    {{ include('live/_source.html.twig', {
+        stateUrl: path('app_referee_state', {id: game.id}),
+        private: true,
+        renewAfter: renewAfter,
+        loginUrl: path('app_login'),
+    }) }}
+
     {{ include('referee/_panel.html.twig') }}
 
     <p><a href="{{ path('app_game_show', {id: game.id}) }}">Voir la page publique du match</a></p>

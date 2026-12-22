@@ -12,6 +12,13 @@ parameters:
     app.mercure.timeout: 2.0
     app.mercure.max_duration: 3.0
 
+    # Le jeton de l'arbitre (le cookie posé par turbo_stream_from) dure une heure : config/packages/mercure.yaml.
+    # La page de l'arbitre se recharge avant son expiration, après 3 000 s (50 minutes). Sans cela, au bout d'une heure, la
+    # reconnexion du navigateur se ferait en anonyme : le hub ne dit rien, le panneau privé ne vient plus. Les 600 s d'écart
+    # laissent le temps d'attendre la fin d'une saisie (assets/controllers/live_controller.js). LiveStateTest garde ce lien.
+    app.mercure.cookie_lifetime: 3600
+    app.live.renew_after: 3000
+
 services:
     # default configuration for services in *this* file
     _defaults:
@@ -51,3 +58,7 @@ when@test:
                     arguments: ['test.jwt.not-a-secret']
                 $publisher: ['@App\Tests\Support\HubProbe', 'publish']
         Symfony\Component\Mercure\HubInterface: '@Symfony\Component\Mercure\MockHub'
+
+        # Compte les requêtes SQL d'un test (LiveStateTest : le nombre de requêtes ne dépend pas du nombre de matchs).
+        App\Tests\Support\QueryCounter:
+            tags: ['doctrine.middleware']

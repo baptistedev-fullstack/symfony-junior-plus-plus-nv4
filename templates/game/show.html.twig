@@ -5,7 +5,13 @@
 {% block body %}
     <h1>{{ game.homeTeam }} - {{ game.awayTeam }}</h1>
 
-    {{ include('game/_score.html.twig') }}
+    {# La zone annoncée par les lecteurs d'écran (aria-live) entoure l'élément remplacé par le flux, sans en faire partie : une zone
+       remplacée elle-même ne serait pas annoncée. Avec « morph », seul le texte qui change est modifié : c'est lui qui est annoncé. #}
+    <div class="score-announced" aria-live="polite" aria-atomic="true">
+        {{ include('game/_score.html.twig') }}
+    </div>
+
+    {{ include('live/_source.html.twig', {stateUrl: path('app_game_state', {id: game.id})}) }}
 
     {# Hors du fragment « _score » : celui-ci reste identique pour tous, et sera envoyé tel quel. #}
     {% if is_granted('ROLE_REFEREE') %}

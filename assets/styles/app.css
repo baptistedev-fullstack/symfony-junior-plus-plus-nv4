@@ -78,8 +78,9 @@ input {
 .field { margin-bottom: 1.1rem; }
 .field input { inline-size: 100%; max-inline-size: 40rem; }
 
-.flash, .form-errors { border-left: 4px solid var(--err-line); background: var(--err-bg); padding: .6rem .9rem; border-radius: .3rem; }
-.flash { margin: .5rem 0; }
+/* .live-session : le message de la page de l'arbitre dont la session a expiré (écrit par le contrôleur « live »). */
+.flash, .form-errors, .live-session { border-left: 4px solid var(--err-line); background: var(--err-bg); padding: .6rem .9rem; border-radius: .3rem; }
+.flash, .live-session { margin: .5rem 0; }
 .flash-success { border-left-color: var(--ok-line); background: var(--ok-bg); }
 .flash-warning { border-left-color: var(--warn-line); background: var(--warn-bg); }
 .form-errors { margin: 0 0 1rem; list-style: none; }
@@ -122,3 +123,13 @@ input {
 .journal li { margin-bottom: .35rem; display: flex; flex-wrap: wrap; gap: 0 .75rem; }
 .journal-referee { font-weight: 600; }
 .journal-score { white-space: nowrap; }
+
+/* Le direct : la source Mercure n'a rien à montrer ; l'état de la connexion est du texte, écrit par le contrôleur « live ».
+   La pastille est décorative (texte alternatif vide) : le texte dit déjà tout, la couleur n'est jamais seule. */
+turbo-mercure-stream-source { display: none; }
+.live-status { margin: .5rem 0; color: var(--muted); font-size: .95rem; }
+.live-status:empty { display: none; }
+.live-status::before { content: "○ " / ""; }
+[data-live-state="live"] .live-status::before { content: "● " / ""; color: var(--ok-line); }
+[data-live-state="stopped"] .live-status { color: var(--err-line); font-weight: 600; }
+[data-live-state="stopped"] .live-status::before { content: "■ " / ""; }

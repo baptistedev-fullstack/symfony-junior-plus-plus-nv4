@@ -1,0 +1,14 @@
+{# Le direct d'une page : la source Mercure, et le contrôleur Stimulus « live » qui la surveille (assets/controllers/live_controller.js).
+   Reçoit « topics » (les sujets), « stateUrl » (l'adresse qui rend l'état actuel), et au choix « private » (cookie de l'arbitre),
+   « renewAfter » (millisecondes avant de recharger la page ; 0 : jamais) et « loginUrl » (où reconnecter, si la session expire).
+   Rien n'est écrit ici sur l'état de la connexion : sans JavaScript, la page ne prétend pas être en direct. Le texte vient du contrôleur. #}
+<div class="live"
+     data-controller="live"
+     data-live-state-url-value="{{ stateUrl }}"
+     data-live-give-up-after-value="30000"
+     data-live-renew-after-value="{{ renewAfter|default(0) }}"
+     {% if loginUrl is defined %}data-live-login-url-value="{{ loginUrl }}"{% endif %}>
+    {{ turbo_stream_from(topics, private: private|default(false)) }}
+    <p class="live-status" data-live-target="status"></p>
+    <p class="live-session" data-live-target="session" role="alert" hidden></p>
+</div>
