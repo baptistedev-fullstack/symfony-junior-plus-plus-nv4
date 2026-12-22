@@ -3,9 +3,11 @@
    « renewAfter » (millisecondes avant de recharger la page ; 0 : jamais), « renewLimit »
    (millisecondes au bout desquelles le rechargement n'attend plus une saisie), « publicStateUrl » (l'état public du même match, demandé
    quand la session expire) et « loginUrl » (où reconnecter, si la session expire).
+   « data-action » branche les événements du document sur le contrôleur ; Stimulus les débranche avec lui.
    Rien n'est écrit ici sur l'état de la connexion : sans JavaScript, la page ne prétend pas être en direct. Le texte vient du contrôleur. #}
 <div class="live"
      data-controller="live"
+     data-action="turbo:before-stream-render@document->live#guardVersion turbo:before-cache@document->live#hideFromCache visibilitychange@document->live#visibilityChanged"
      data-live-state-url-value="{{ stateUrl }}"
      data-live-give-up-after-value="30000"
      data-live-lost-after-value="5000"

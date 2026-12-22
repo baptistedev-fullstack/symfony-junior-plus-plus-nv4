@@ -181,7 +181,7 @@ final class RefereeLiveTest extends E2ETestCase
         $karim->getWebDriver()->manage()->deleteCookieNamed('PHPSESSID');
         $this->cutNetwork($karim);
         $this->restoreNetwork($karim);
-        $this->waitFor(fn (): bool => 'expired' === $karim->executeScript("return document.querySelector('[data-controller=live]').dataset.liveSession ?? ''"), 'le message « session expirée »');
+        $this->waitFor(fn (): bool => 'expired' === $this->liveSession($karim), 'le message « session expirée »');
 
         // Karim a un bouton sous le doigt (le focus reste sur la page quand il la quitte), puis se reconnecte dans un autre onglet du
         // même navigateur. En revenant, la page redevient visible : le rattrapage constate le retour de la session.
@@ -196,12 +196,61 @@ final class RefereeLiveTest extends E2ETestCase
         // dans cinquante minutes.
         $this->cutNetwork($karim);
         $this->restoreNetwork($karim);
-        $this->waitFor(fn (): bool => '' === $karim->executeScript("return document.querySelector('[data-controller=live]').dataset.liveSession ?? ''"), 'le message « session expirée » retiré');
+        $this->waitFor(fn (): bool => '' === $this->liveSession($karim), 'le message « session expirée » retiré');
         $this->assertTrue($this->isMarked($karim), 'La page a été remplacée pendant une saisie.');
         $this->assertSame("but-domicile-$id", $karim->executeScript('return document.activeElement.closest("form")?.id'), 'Le focus a été perdu.');
 
         $karim->executeScript('document.activeElement.blur()');
         $this->waitFor(fn (): bool => !$this->isMarked($karim), 'la page renouvelée après la saisie');
+    }
+
+    public function testASessionThatComesBackIsNotForgottenWhenTwoCatchUpsOverlap(): void
+    {
+        $id = $this->gameId('Lyon', 'Nantes');
+        $karim = $this->referee('karim@example.com');
+
+        $this->visit($karim, "/arbitre/matchs/$id");
+        $this->waitForLive($karim);
+        $this->markPage($karim);
+
+        // La session expire, la page le dit ; puis elle revient (le même cookie), et un but a été manqué entre-temps.
+        $cookies = $karim->getWebDriver()->manage();
+        $session = $cookies->getCookieNamed('PHPSESSID');
+        $this->assertNotNull($session);
+        $cookies->deleteCookieNamed('PHPSESSID');
+        $karim->executeScript('document.dispatchEvent(new Event("visibilitychange"))');
+        $this->waitFor(fn (): bool => 'expired' === $this->liveSession($karim), 'le message « session expirée »');
+        $this->silentGoal($id);
+        $cookies->addCookie(['name' => 'PHPSESSID', 'value' => $session->getValue(), 'path' => '/']);
+
+        // Le premier rattrapage constate le retour de la session. Pendant qu'il attend le rendu du but (ralenti), un second part, comme
+        // quand l'onglet est caché puis montré : le premier n'a alors plus rien à dire, et le second ne doit rien oublier.
+        $karim->executeScript(<<<'JS'
+            const showAgain = () => document.dispatchEvent(new Event('visibilitychange'));
+            window.overlaps = 0;
+            document.addEventListener('turbo:before-stream-render', (event) => {
+                const render = event.detail.render;
+                event.detail.render = async (stream) => {
+                    if (1 === ++window.overlaps) {
+                        showAgain();
+                        await new Promise((resolve) => setTimeout(resolve, 1000));
+                    }
+                    await render(stream);
+                };
+            });
+            showAgain();
+            JS);
+
+        $this->waitFor(fn (): bool => !$this->isMarked($karim), 'la page renouvelée, la session étant revenue');
+        $this->assertGreaterThan(0, $karim->executeScript('return window.overlaps'), 'Aucun rendu ralenti : les rattrapages ne se sont pas croisés.');
+        $this->waitForLive($karim);
+        $this->assertSame('', $this->liveSession($karim));
+        $this->assertSame('3 - 1', $this->score($karim, $id));
+    }
+
+    private function liveSession(Client $client): string
+    {
+        return (string) $client->executeScript("return document.querySelector('[data-controller=live]')?.dataset.liveSession ?? ''");
     }
 
     private function openRefereePage(Client $referee, int $gameId): Client

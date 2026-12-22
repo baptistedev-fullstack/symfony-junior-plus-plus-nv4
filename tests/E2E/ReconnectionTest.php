@@ -2,6 +2,8 @@
 
 namespace App\Tests\E2E;
 
+use Symfony\Component\Panther\Client;
+
 /**
  * Le direct après une coupure : la page rattrape ce qu'elle a manqué, et n'écrit « En direct » qu'avec le bon score.
  *
@@ -134,15 +136,7 @@ final class ReconnectionTest extends E2ETestCase
         $this->visit($spectator, "/matchs/$id");
         $this->shorten($spectator, ['lost-after' => 1000]);
         $this->waitForLive($spectator);
-        // Chaque état et le score affiché avec lui, dans l'ordre.
-        $spectator->executeScript(<<<'JS'
-            const root = document.querySelector('[data-controller=live]');
-            const read = () => root.dataset.liveState + ' ' + document.querySelector('#score-' + arguments[0] + ' .score-value').textContent.trim();
-            window.shown = [];
-            new MutationObserver(() => {
-                if (read() !== window.shown.at(-1)) { window.shown.push(read()); }
-            }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
-            JS, [$id]);
+        $this->recordStatesWithScores($spectator, $id);
 
         // Un but non publié, puis la base s'arrête : le rattrapage de la reconnexion reçoit une vraie réponse 500 du serveur.
         $this->silentGoal($id);
@@ -163,6 +157,51 @@ final class ReconnectionTest extends E2ETestCase
         $this->assertIsArray($shown);
         $this->assertNotContains('live 2 - 1', \array_slice($shown, (int) array_search('lost 2 - 1', $shown, true)), 'La page a dit « En direct » avec un score faux.');
         $this->assertSame('live 3 - 1', end($shown));
+    }
+
+    public function testACatchUpOvertakenByACutNeverSaysLive(): void
+    {
+        $id = $this->gameId('Lyon', 'Nantes');
+        $spectator = $this->spectator();
+
+        $this->visit($spectator, "/matchs/$id");
+        $this->shorten($spectator, ['lost-after' => 1000]);
+        $this->waitForLive($spectator);
+        $this->cutNetwork($spectator);
+        $this->waitFor(fn (): bool => 'lost' === $this->liveState($spectator), 'l\'état « Connexion perdue »');
+        $this->silentGoal($id);
+        $this->recordStatesWithScores($spectator, $id);
+        // Le rendu du premier fragment attend le signal du test ; le hasard au maximum laisse une seconde avant le rattrapage suivant.
+        $spectator->executeScript(<<<'JS'
+            Math.random = () => 0.999;
+            const released = new Promise((resolve) => { window.release = resolve; });
+            document.addEventListener('turbo:before-stream-render', (event) => {
+                const render = event.detail.render;
+                event.detail.render = async (stream) => {
+                    window.held = true;
+                    await released;
+                    await render(stream);
+                };
+            }, { once: true });
+            JS);
+        $this->restoreNetwork($spectator);
+        $this->waitFor(fn (): bool => true === $spectator->executeScript('return window.held ?? false'), 'le rendu du 3 - 1, retenu');
+
+        // Pendant ce rendu, le flux se coupe et revient ; un but a été manqué entre les deux. Le premier rattrapage ne sait rien de ce but.
+        $spectator->executeScript('window.stream = document.querySelector("turbo-mercure-stream-source"); window.streamParent = window.stream.parentNode; window.stream.remove();');
+        $this->silentGoal($id);
+        $spectator->executeScript(<<<'JS'
+            new MutationObserver(() => { if (window.stream.hasAttribute('connected')) { window.release(); } })
+                .observe(window.stream, { attributes: true });
+            window.streamParent.append(window.stream);
+            JS);
+
+        $this->waitForLive($spectator);
+        $this->assertSame('4 - 1', $this->score($spectator, $id));
+        $shown = $spectator->executeScript('return window.shown');
+        $this->assertIsArray($shown);
+        $this->assertContains('lost 3 - 1', $shown, 'Le 3 - 1 n\'a jamais été affiché : le test ne prouve rien.');
+        $this->assertNotContains('live 3 - 1', $shown, 'Un rattrapage dépassé a écrit « En direct » avec un score faux.');
     }
 
     public function testAnExpiredSessionWithAMissedGoalShowsTheExactScore(): void
@@ -189,8 +228,21 @@ final class ReconnectionTest extends E2ETestCase
         $this->assertSame('/connexion', $lea->executeScript("return document.querySelector('.live-session a').getAttribute('href')"));
     }
 
+    /** Note dans window.shown chaque état affiché avec son score, dans l'ordre. */
+    private function recordStatesWithScores(Client $client, int $gameId): void
+    {
+        $client->executeScript(<<<'JS'
+            const root = document.querySelector('[data-controller=live]');
+            const read = () => root.dataset.liveState + ' ' + document.querySelector('#score-' + arguments[0] + ' .score-value').textContent.trim();
+            window.shown = [];
+            new MutationObserver(() => {
+                if (read() !== window.shown.at(-1)) { window.shown.push(read()); }
+            }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+            JS, [$gameId]);
+    }
+
     /** Combien de demandes d'état de cette page ont reçu une réponse 500 du serveur. */
-    private function failedCatchUps(\Symfony\Component\Panther\Client $client): int
+    private function failedCatchUps(Client $client): int
     {
         return (int) $client->executeScript("return performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/etat') && 500 === e.responseStatus).length");
     }
