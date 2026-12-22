@@ -8,11 +8,15 @@ import { Renewal } from '../live/renewal.js';
  *   live         flux ouvert ET dernier rattrapage réussi. -> lost lostAfter ms après une coupure ou un rattrapage raté.
  *   lost         -> live au premier rattrapage réussi, flux ouvert. -> stopped si giveUpAfter passe sans retour à « live ».
  *   stopped      « Direct interrompu » avec un lien. -> live au premier rattrapage réussi, flux ouvert (les essais continuent).
- *   unavailable  page sans source (hôte autre que le hub). -> lost si le filet périodique échoue, et retour ici au premier succès.
+ *   unavailable  page sans source (hôte autre que le hub). -> lost lostAfter ms après l'échec d'un rattrapage du filet périodique,
+ *                et retour ici au premier succès.
  * Un 403 ou un 404 au rattrapage mène à stopped et arrête tout essai. « Session expirée » n'est pas un état : c'est un message
- * (data-live-session) ; le texte du statut devient « Score en direct, saisie interrompue. » dès que l'état public a été appliqué.
- * Les rattrapages réussis se font toujours avec la garde de version ; un échec se rejoue après 1, 2, 4, 8 puis 15 s (50 à 100 % de
- * chaque délai : les pages ne repartent pas ensemble), et le filet en lance un toutes les resyncEvery ms si la page est visible.
+ * (data-live-session). Une fois l'état public appliqué, le texte du statut devient « Score en direct, saisie interrompue. » si l'état
+ * est live ; dans un autre état (sans source : « Direct indisponible… »), le texte de cet état reste affiché.
+ * Les rattrapages réussis se font toujours avec la garde de version. Le premier rattrapage d'une première connexion part tout de suite ;
+ * après une reconnexion il attend 1 s. Un échec se rejoue seulement si le flux est ouvert : après 1 s si c'est le premier échec
+ * d'une première connexion, sinon après 2 s, puis 4, 8 et 15 s (50 à 100 % de chaque délai : les pages ne repartent pas ensemble).
+ * Le filet lance un rattrapage toutes les resyncEvery ms si la page est visible.
  */
 const TEXTS = {
     connecting: 'Connexion en cours…',
@@ -59,6 +63,7 @@ export default class extends Controller {
         this.retryTimer = null;
         this.resyncTimer = null;
         this.renewal = null;
+        this.everConnected = false;
         this.source = this.element.querySelector('turbo-mercure-stream-source');
 
         this.guard = (event) => this.guardVersion(event);
@@ -110,6 +115,7 @@ export default class extends Controller {
         }
         if (this.source.hasAttribute('connected')) {
             this.attempt = 0;
+            this.everConnected = true;
             this.catchUp();
         }
     }
@@ -161,10 +167,16 @@ export default class extends Controller {
             this.startLosing();
             this.startGivingUp();
         } else if (records.some((record) => record.oldValue === null)) {
-            // Une reconnexion : le premier rattrapage attend 50 à 100 % d'une seconde, car après une coupure du serveur toutes les
-            // pages se reconnectent ensemble.
             this.attempt = 0;
-            this.scheduleRetry();
+            if (this.everConnected) {
+                // Une reconnexion : le premier rattrapage attend 50 à 100 % d'une seconde, car après une coupure du serveur toutes les
+                // pages se reconnectent ensemble.
+                this.scheduleRetry();
+            } else {
+                // La première connexion de la page : rien n'a été coupé, aucune raison d'attendre.
+                this.catchUp();
+            }
+            this.everConnected = true;
         }
     }
 

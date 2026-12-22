@@ -7,7 +7,8 @@ import * as Turbo from '@hotwired/turbo';
  * revérifiée par check(), que le contrôleur appelle au filet périodique et au retour de visibilité de la page.
  * À l'échéance, check() attend la fin d'une saisie (un champ ou un bouton a le focus, un formulaire part), mais pas au-delà de la
  * limite, placée avant l'expiration du jeton. Puis il appelle « due » : le contrôleur redemande l'état, et ne lance renew() que
- * si le serveur a répondu (une visite Turbo sans serveur remplacerait la page par une page d'erreur).
+ * si le serveur a répondu (une visite Turbo sans serveur remplacerait la page par une page d'erreur). renew() revoit le focus et la
+ * limite une dernière fois : une saisie a pu commencer pendant l'attente de la réponse.
  */
 const ACTING_RECHECK = 1000;
 const FAILED_RECHECK = 10000;
@@ -69,7 +70,14 @@ export class Renewal {
         this.timer = setTimeout(() => this.check(), delay);
     }
 
+    // Appelé quand le serveur vient de répondre. Une saisie a pu commencer pendant l'attente de cette réponse : le focus et le plafond
+    // sont donc revus ici, juste avant la visite. Sinon, un nouvel essai dans une seconde.
     renew() {
+        if (this.isActing() && Date.now() < this.hardDeadline) {
+            this.arm(ACTING_RECHECK);
+
+            return;
+        }
         this.carryFlashes();
         Turbo.visit(window.location.href, { action: 'replace' });
         // Si la page est remplacée, le contrôleur se déconnecte et la minuterie disparaît avec lui. Sinon, au bout de 10 s,
