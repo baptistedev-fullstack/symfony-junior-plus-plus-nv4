@@ -5,7 +5,8 @@
 // En prod (APP_ENV=prod, sans tenir compte de la casse ni des espaces autour), code 1 si :
 //   - APP_SECRET est vide ou égal à une valeur écrite dans les fichiers .env commités du dépôt (.env, .env.dev, .env.test) ;
 //   - MERCURE_JWT_SECRET, la clé qui signe les jetons du hub, est vide, fait moins de 32 octets, ou est égale à une valeur
-//     écrite dans ces fichiers (la clé de développement, publique) ;
+//     écrite dans ces fichiers (la clé de développement, publique) ou à celle de la recette de mercure-bundle (publique aussi).
+//     Elle est jugée après trim() : des espaces autour ne la rendent ni plus longue ni différente ;
 //   - MERCURE_URL est vide : le bundle prendrait en silence FrankenPhpHub, le hub expérimental, au lieu du hub HTTP ;
 //   - MERCURE_COOKIE_NAME ou MERCURE_JWT_SECRET ne sont pas dans l'environnement du conteneur : Caddy (le hub) ne lit pas les
 //     fichiers .env, il verrait un nom de cookie et une clé vides pendant que Symfony lirait ceux de .env.
@@ -45,14 +46,18 @@ if (!is_string($secret) || '' === $secret) {
     $refus[] = 'APP_SECRET vaut la valeur de développement du dépôt';
 }
 
+// La valeur que la recette de mercure-bundle écrit dans .env : publique, présente dans l'historique de tout dépôt qui l'a installée.
+const CLE_DE_LA_RECETTE = '!ChangeThisMercureHubJWTSecretKey!';
+
 $cle = $_SERVER['MERCURE_JWT_SECRET'] ?? '';
+$cle = is_string($cle) ? trim($cle) : $cle;
 if (!is_string($cle) || '' === $cle) {
     $refus[] = 'MERCURE_JWT_SECRET est vide';
 } elseif (strlen($cle) < 32) {
     // strlen() compte des octets : une clé de 15 caractères accentués n'en vaut que 15, mais 30 octets.
     $refus[] = 'MERCURE_JWT_SECRET fait moins de 32 octets';
-} elseif (in_array($cle, array_column($publiques, 'MERCURE_JWT_SECRET'), true)) {
-    $refus[] = 'MERCURE_JWT_SECRET vaut la clé de développement du dépôt, qui est publique';
+} elseif (CLE_DE_LA_RECETTE === $cle || in_array($cle, array_map(trim(...), array_column($publiques, 'MERCURE_JWT_SECRET')), true)) {
+    $refus[] = 'MERCURE_JWT_SECRET vaut la clé de développement du dépôt ou celle de la recette, qui sont publiques';
 }
 
 $url = $_SERVER['MERCURE_URL'] ?? '';

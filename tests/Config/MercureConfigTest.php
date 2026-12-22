@@ -115,6 +115,7 @@ class MercureConfigTest extends KernelTestCase
 
         // Gardé du Caddyfile d'origine : le jeton de l'adresse est masqué dans les journaux, le flux n'est pas compressé.
         $this->assertStringContainsString('replace authorization REDACTED', $caddyfile);
+        $this->assertStringContainsString('replace access_token REDACTED', $caddyfile, 'L\'autre nom du paramètre de jeton est masqué lui aussi.');
         $this->assertStringContainsString('@compressible not path /.well-known/mercure', $caddyfile);
         $this->assertStringContainsString('encode @compressible zstd br gzip', $caddyfile);
         // Voulu : le public lit les scores sans compte.
@@ -124,6 +125,24 @@ class MercureConfigTest extends KernelTestCase
             $this->assertSame([], $this->caddyDirective($directive), $directive);
         }
         $this->assertStringNotContainsString('admin on', $caddyfile);
+    }
+
+    public function testTheHubKeepsNoHistoryOnDisk(): void
+    {
+        // Transport « local » : en mémoire. Celui par défaut, « bolt », écrit mercure.db, où le panneau privé (le nom des arbitres)
+        // resterait lisible. Le rattrapage de la page (assets/controllers/live_controller.js) remplace le rejeu par Last-Event-ID.
+        $this->assertSame(['local'], $this->caddyDirective('transport'));
+        $this->assertSame([], $this->caddyDirective('transport_url'));
+        $this->assertStringNotContainsString('mercure.db', $this->caddyfile());
+    }
+
+    public function testNoCommentSpeaksOfAFormWrittenElsewhere(): void
+    {
+        // Le Caddyfile lit l'émetteur par {\$NOM} (la forme {env.NOM} n'est pas développée à cet endroit) : ni le commentaire de
+        // mercure.yaml ni celui du Caddyfile ne doit dire l'inverse.
+        $yaml = (string) file_get_contents(self::ROOT.'/config/packages/mercure.yaml');
+        $this->assertStringNotContainsString('{env.MERCURE_JWT_ISSUER}', $yaml);
+        $this->assertStringContainsString('{$MERCURE_JWT_ISSUER}', $yaml);
     }
 
     public function testTheEnvFileNamesNoOtherSiteAndTheDevKeyIsRecognizable(): void

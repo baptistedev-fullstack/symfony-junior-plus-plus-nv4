@@ -75,6 +75,37 @@ class VerifySecretsTest extends TestCase
         yield '32 octets' => [str_repeat('k', 32), 0];
         yield '30 octets en 15 caractères' => [str_repeat('é', 15), 1];
         yield '32 octets en 16 caractères' => [str_repeat('é', 16), 0];
+        // Comparées après trim() : une espace de plus ne change pas la clé que le hub finit par lire dans un fichier ou un secret.
+        yield '38 espaces' => [str_repeat(' ', 38), 1];
+        yield '31 octets et une espace' => [str_repeat('k', 31).' ', 1];
+        yield '32 octets entourés d\'espaces' => [' '.str_repeat('k', 32).' ', 0];
+    }
+
+    public function testTheDevKeyFollowedBySpacesIsRefusedToo(): void
+    {
+        $dev = (new Dotenv())->parse((string) file_get_contents(\dirname(__DIR__, 2).'/.env'))['MERCURE_JWT_SECRET'];
+
+        foreach ([$dev.' ', " \t".$dev."\n"] as $padded) {
+            [$code, $error] = $this->verify(['MERCURE_JWT_SECRET' => $padded]);
+
+            $this->assertSame(1, $code);
+            $this->assertStringContainsString('développement', $error);
+        }
+    }
+
+    public function testTheKeyOfTheRecipeIsRefusedBecauseItIsPublic(): void
+    {
+        // La valeur écrite par la recette de mercure-bundle : publique, présente dans l'historique du dépôt.
+        $recipe = '!ChangeThisMercureHubJWTSecretKey!';
+
+        foreach ([$recipe, $recipe.' '] as $key) {
+            [$code, $error] = $this->verify(['MERCURE_JWT_SECRET' => $key]);
+
+            $this->assertSame(1, $code);
+            $this->assertStringContainsString('MERCURE_JWT_SECRET', $error);
+            $this->assertStringContainsString('publique', $error);
+            $this->assertStringNotContainsString($recipe, $error);
+        }
     }
 
     #[DataProvider('keys')]

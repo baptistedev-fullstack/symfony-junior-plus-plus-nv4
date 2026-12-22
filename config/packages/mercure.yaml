@@ -15,7 +15,8 @@ mercure:
             # En HTTP : mercure_access_token ; en HTTPS : __Secure-mercure_access_token (un navigateur refuse ce préfixe en HTTP).
             cookie_name: '%env(MERCURE_COOKIE_NAME)%'
             jwt:
-                # La même clé et le même émetteur que dans le Caddyfile ({env.MERCURE_JWT_SECRET}, {env.MERCURE_JWT_ISSUER}).
+                # La même clé et le même émetteur que dans le Caddyfile ({env.MERCURE_JWT_SECRET} et {$MERCURE_JWT_ISSUER} : le module
+                # Mercure ne développe pas la forme {env.…} pour l'émetteur).
                 secret: '%env(MERCURE_JWT_SECRET)%'
                 publish: '*'
                 claims:

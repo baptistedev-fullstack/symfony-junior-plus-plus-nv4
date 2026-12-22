@@ -7,6 +7,7 @@ use App\Repository\ScoreEntryRepository;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Mercure\HubInterface;
 use Symfony\Component\Mercure\Update;
+use Symfony\Contracts\HttpClient\Exception\HttpExceptionInterface;
 use Twig\Environment;
 
 /**
@@ -65,14 +66,15 @@ final readonly class LivePublisher
     }
 
     /**
-     * Les messages de l'exception et de sa cause, sans rien d'autre. Ceux du hub et du client HTTP disent l'état (« 403 »,
-     * « délai dépassé ») et l'adresse du hub ; ni les en-têtes de la requête ni son corps n'y figurent.
+     * Ce qui a échoué, sans rien d'autre : pour une erreur HTTP du hub, le code seulement (« HTTP 401 ») ; pour le reste, les messages
+     * de l'exception et de sa cause (« délai dépassé », l'adresse du hub). Le message d'une erreur HTTP porte le titre et le détail
+     * d'un corps JSON : un hub qui répète l'en-tête qu'il a reçu ferait écrire le jeton de publication au journal.
      */
     private function reason(\Throwable $failure): string
     {
         $reasons = [];
         for ($current = $failure; null !== $current; $current = $current->getPrevious()) {
-            $reasons[] = $current->getMessage();
+            $reasons[] = $current instanceof HttpExceptionInterface ? 'HTTP '.$current->getResponse()->getStatusCode() : $current->getMessage();
         }
 
         return implode(' < ', $reasons);

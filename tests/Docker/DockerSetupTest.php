@@ -8,7 +8,7 @@ use Symfony\Component\Yaml\Yaml;
 
 /**
  * Ce que le brief demande de l'image et de Compose, lu dans les fichiers : deux services, des ports locaux, un utilisateur sans privilège,
- * des images épinglées. La construction réelle est essayée par docker compose (voir le rapport).
+ * des images épinglées. La construction réelle est essayée par docker compose.
  */
 class DockerSetupTest extends TestCase
 {

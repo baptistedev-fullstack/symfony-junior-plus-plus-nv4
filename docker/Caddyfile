@@ -2,8 +2,8 @@
 # Il n'y a donc ni conteneur Mercure, ni port de plus. L'image le copie dans /etc/frankenphp/Caddyfile.
 #
 # Ce fichier part de celui de l'image dunglas/frankenphp. Gardé tel quel parce qu'il est utile :
-#   - le masquage du paramètre « authorization » dans les journaux (voir « log » plus bas) : un navigateur peut passer son
-#     jeton Mercure dans l'adresse, et un jeton écrit dans un journal est un jeton volé ;
+#   - le masquage des paramètres « authorization » et « access_token » dans les journaux (voir « log » plus bas) : un jeton écrit
+#     dans un journal est un jeton volé, même si ce hub ne lit pas le jeton d'une adresse (voir « log ») ;
 #   - l'exclusion du flux Mercure de la compression (voir « encode » plus bas) ;
 #   - skip_install_trust : le conteneur ne touche pas aux certificats de la machine.
 # Retiré parce que sans objet ici : le dossier Caddyfile.d, les variables CADDY_GLOBAL_OPTIONS, CADDY_EXTRA_CONFIG et
@@ -24,12 +24,15 @@
 
 # « :80 » par défaut (variable SERVER_NAME de l'image) : HTTP simple, pour n'importe quel nom de domaine.
 {$SERVER_NAME:localhost} {
-	# Les journaux d'accès vont sur la sortie d'erreur, au format JSON. Le jeton d'un abonné peut être dans l'adresse
-	# (« ?authorization=… ») : il est remplacé par REDACTED avant l'écriture.
+	# Les journaux d'accès vont sur la sortie d'erreur, au format JSON. Ce hub lit le jeton d'un abonné dans le cookie ou dans
+	# l'en-tête « Authorization » : un jeton passé dans l'adresse (« ?authorization=… » ou « ?access_token=… ») est ignoré, et
+	# l'abonné est alors traité en anonyme (essayé). Personne n'envoie ces paramètres ici ; ils sont masqués quand même (REDACTED),
+	# pour qu'un jeton qui s'y trouverait par erreur n'arrive jamais dans un journal. L'en-tête est masqué par défaut par Caddy.
 	log {
 		format filter {
 			request>uri query {
 				replace authorization REDACTED
+				replace access_token REDACTED
 			}
 		}
 	}
@@ -50,7 +53,7 @@
 				jwt {env.MERCURE_JWT_SECRET} HS256
 			}
 			# Qui peut S'ABONNER à un sujet privé : un jeton signé avec la même clé, que Symfony pose dans un cookie.
-			# Un jeton d'abonné n'a aucun droit de publier : le hub répond 403 (essayé avec le vrai hub, voir le rapport).
+			# Un jeton d'abonné n'a aucun droit de publier : le hub répond 403 (essayé avec le vrai hub).
 			subscriber {
 				jwt {env.MERCURE_JWT_SECRET} HS256
 			}
@@ -59,6 +62,11 @@
 		# Le public (sans cookie) peut s'abonner aux sujets publics : c'est voulu, ce sont les scores. Un sujet privé ne
 		# lui envoie rien. Sans cette ligne, il faudrait un jeton pour voir un score.
 		anonymous
+
+		# Aucun historique : les messages ne sont gardés qu'en mémoire (transport « local »). Le transport par défaut, « bolt »,
+		# écrit mercure.db, sans limite de taille, et y garderait le panneau privé, donc le nom des arbitres. Le hub ne rejoue
+		# donc rien à une reconnexion (Last-Event-ID) : c'est la page qui redemande l'état (assets/controllers/live_controller.js).
+		transport local
 
 		# Le nom du cookie qui porte le jeton de l'arbitre. Il DOIT être le même que celui que Symfony lit (MERCURE_COOKIE_NAME) :
 		# si les deux diffèrent, le hub ne voit pas le cookie, ne dit rien, et traite l'arbitre en anonyme. En HTTP, un

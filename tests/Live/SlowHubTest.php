@@ -78,6 +78,26 @@ class SlowHubTest extends GameWebTestCase
         $this->assertSelectorTextContains('.flash-warning', 'les spectateurs n\'ont pas pu être prévenus');
     }
 
+    public function testAHubThatAnswersDropByDropIsCutAtTheTotalBudget(): void
+    {
+        // Chaque morceau arrive bien avant le délai d'inactivité de 2 s : seule la durée maximale peut couper. La réponse du premier
+        // message dure 20 s ; il prend tout le budget, le second ne part pas.
+        $id = $this->startAndLoad('drip');
+        $form = $this->client->request('GET', '/arbitre/matchs/'.$id)->filter('#but-domicile-'.$id)->form();
+
+        $start = hrtime(true);
+        $this->client->submit($form);
+        $elapsed = (hrtime(true) - $start) / 1e9;
+
+        $this->assertResponseRedirects('/arbitre/matchs/'.$id, 303);
+        $this->assertLessThan(3.5, $elapsed, 'Le goutte-à-goutte est coupé à 3 s.');
+        $this->assertGreaterThan(2.5, $elapsed, 'La réponse a bien été attendue jusqu\'au bout du budget.');
+        $this->assertSame(1, $this->requestsSeenByTheHub(), 'Le budget est épuisé : le second message n\'est pas envoyé.');
+        $this->assertSame(['3', '1'], $this->score($id));
+        $this->client->followRedirect();
+        $this->assertSelectorTextContains('.flash-warning', 'les spectateurs n\'ont pas pu être prévenus');
+    }
+
     public function testAFastHubIsNotSlowedDown(): void
     {
         $id = $this->startAndLoad('0');

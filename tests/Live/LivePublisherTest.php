@@ -175,17 +175,23 @@ class LivePublisherTest extends KernelTestCase
      * Le vrai Hub, avec un faux client HTTP : le hub refuse la clé (403), ou ne répond pas. Rien de ce qui sert à s'authentifier
      * n'est dans le journal : ni le jeton envoyé, ni la clé qui le signe, ni le contenu des messages.
      *
-     * @return iterable<string, array{\Closure(): MockResponse}>
+     * La réponse peut répéter ce qu'elle a reçu : le client HTTP met le titre et le détail d'un corps JSON dans le message de son exception.
+     *
+     * @return iterable<string, array{\Closure(array<string, mixed>): MockResponse}>
      */
     public static function hubFailures(): iterable
     {
         yield 'le hub refuse la clé' => [static fn () => new MockResponse('Unauthorized : token eyJleHBsb2l0.eyJzZWNyZXQ.c2lnbmU', ['http_code' => 403])];
         yield 'le hub ne répond pas' => [static fn () => new MockResponse('', ['error' => 'Idle timeout reached for "http://localhost/.well-known/mercure"'])];
         yield 'le hub est en panne' => [static fn () => new MockResponse('boom', ['http_code' => 500])];
+        yield 'le hub répond en problem+json et répète le jeton reçu' => [static fn (array $options) => new MockResponse(
+            json_encode(['type' => 'about:blank', 'title' => 'Jeton refusé', 'detail' => 'Reçu : '.$options['normalized_headers']['authorization'][0]], \JSON_THROW_ON_ERROR),
+            ['http_code' => 401, 'response_headers' => ['Content-Type' => 'application/problem+json']],
+        )];
     }
 
     /**
-     * @param \Closure(): MockResponse $response
+     * @param \Closure(array<string, mixed>): MockResponse $response
      */
     #[DataProvider('hubFailures')]
     public function testTheErrorLogHasNeitherTokenNorKeyNorContent(\Closure $response): void
@@ -196,7 +202,7 @@ class LivePublisherTest extends KernelTestCase
         $client = new MockHttpClient(static function (string $method, string $url, array $options) use (&$sent, $response) {
             $sent[] = $options;
 
-            return $response();
+            return $response($options);
         });
         $hub = new Hub('http://localhost/.well-known/mercure', $realHub->getProvider(), null, null, $client);
         $logger = $this->recordingLogger();
@@ -212,6 +218,24 @@ class LivePublisherTest extends KernelTestCase
         $this->assertCount(2, $logger->records);
         foreach ([$token, explode('.', $token)[1], $secret, 'eyJ', 'Bearer', 'Authorization', 'Karim', 'Léa', 'karim@', 'csrf-token', 'turbo-stream'] as $forbidden) {
             $this->assertStringNotContainsString($forbidden, $logged);
+        }
+    }
+
+    public function testAnHttpErrorOnlyLogsItsStatusCode(): void
+    {
+        $realHub = static::getContainer()->get('mercure.hub.default');
+        $this->assertInstanceOf(RemoteHubInterface::class, $realHub);
+        $client = new MockHttpClient(static fn (): MockResponse => new MockResponse(
+            '{"title":"Jeton refusé","detail":"texte du hub"}',
+            ['http_code' => 401, 'response_headers' => ['Content-Type' => 'application/problem+json']],
+        ));
+        $logger = $this->recordingLogger();
+
+        $this->assertFalse($this->publisherWith($logger, new Hub('http://localhost/.well-known/mercure', $realHub->getProvider(), null, null, $client))->publish($this->game('Lyon', 'Nantes')));
+
+        $this->assertCount(2, $logger->records);
+        foreach ($logger->records as [, , $context]) {
+            $this->assertSame('Failed to send an update. < HTTP 401', $context['reason'], 'Le code, rien du corps de la réponse.');
         }
     }
 
