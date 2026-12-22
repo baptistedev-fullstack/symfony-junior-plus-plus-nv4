@@ -4,21 +4,20 @@ import { Renewal } from '../live/renewal.js';
 import { requestState } from '../live/state_request.js';
 
 /*
- * Surveille le direct d'une page. Trois champs disent tout, et paint() en déduit ce que la page affiche :
+ * Surveille le direct d'une page. Trois champs, qui ne changent que dans ce fichier :
  *   state     la connexion (attribut data-live-state) ;
  *   access    ce que le serveur accorde : granted, expired (session expirée), forbidden (403) ou missing (404) ;
- *   attempt   le rattrapage en cours, ou null. Un rattrapage qui n'est plus celui-là ne compte plus : il ne change rien.
+ *   attempt   le rattrapage en cours, ou null. Il ne sert qu'à écarter un rattrapage dépassé : celui qui n'est plus « attempt » ne change rien.
+ * paint() n'écrit dans la page que ce qu'il déduit de state et d'access.
  *
- * Un rattrapage redemande l'état au serveur. Il « réussit » quand le score reçu est affiché.
- *   connecting    au chargement.                       -> live, lost
- *   live          flux ouvert et rattrapage réussi.    -> lost
- *   lost          rien de normal depuis lostAfter ms.  -> live, stopped ; sans source : -> unavailable
- *   stopped       rien depuis giveUpAfter ms.          -> live (les essais continuent)
- *   unavailable   page sans source.                    -> lost
- *   -> live         rattrapage réussi, flux ouvert.
- *   -> lost         lostAfter ms après le chargement, une coupure ou un rattrapage raté, si rien n'a réussi depuis.
- *   -> stopped      giveUpAfter ms après le même moment (jamais sans source) ; ou tout de suite sur un 403 ou un 404, sans retour.
- *   -> unavailable  rattrapage réussi, sans source (page ouverte sur un autre hôte que le hub).
+ * Un rattrapage redemande l'état au serveur. Il « réussit » quand le score reçu est affiché. Les passages de state, par destination :
+ *   -> connecting   au chargement, si la page a une source.
+ *   -> unavailable  au chargement d'une page sans source (ouverte sur un autre hôte que le hub) ; ou rattrapage réussi, sans source.
+ *   -> live         rattrapage réussi, flux ouvert (depuis connecting, lost ou stopped).
+ *   -> lost         lostAfter ms après le chargement, une coupure ou un rattrapage raté, si rien n'a réussi depuis (depuis connecting, live
+ *                   ou unavailable).
+ *   -> stopped      giveUpAfter ms après le même moment (jamais sans source), depuis connecting, live ou lost ; ou tout de suite, depuis
+ *                   n'importe quel état, sur un 403 ou un 404 : sans retour, plus rien ne part.
  *
  * Quand un rattrapage part : à l'ouverture du flux (tout de suite la première fois, après environ 1 s ensuite), après un échec si le
  * flux est ouvert (RETRY_DELAYS), toutes les resyncEvery ms si la page est visible, quand elle le redevient, et à l'échéance du
