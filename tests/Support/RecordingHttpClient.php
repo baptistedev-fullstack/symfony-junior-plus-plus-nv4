@@ -26,6 +26,9 @@ final class RecordingHttpClient implements HttpClientInterface
     {
     }
 
+    /**
+     * @param array<string, mixed> $options
+     */
     public function request(string $method, string $url, array $options = []): ResponseInterface
     {
         if (!\in_array(parse_url($url, \PHP_URL_HOST), self::INTERCEPTED_HOSTS, true)) {
@@ -46,6 +49,9 @@ final class RecordingHttpClient implements HttpClientInterface
         return $this->inner->stream($responses, $timeout);
     }
 
+    /**
+     * @param array<string, mixed> $options
+     */
     public function withOptions(array $options): static
     {
         return new self($this->inner->withOptions($options));
