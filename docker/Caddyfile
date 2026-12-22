@@ -19,7 +19,11 @@
 	# L'API d'administration de Caddy n'est pas utilisée : on ne l'expose pas.
 	admin off
 
-	frankenphp
+	# Réglages de FrankenPHP par l'environnement, comme dans le Caddyfile de l'image : vide par défaut. Seul tests/compose.prod.yaml
+	# s'en sert (num_threads), pour que le script de contrôle ait assez de fils PHP pour dix saisies simultanées.
+	frankenphp {
+		{$FRANKENPHP_CONFIG}
+	}
 }
 
 # « :80 » par défaut (variable SERVER_NAME de l'image) : HTTP simple, pour n'importe quel nom de domaine.
