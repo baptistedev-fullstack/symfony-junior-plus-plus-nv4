@@ -222,7 +222,7 @@ export default class extends Controller {
             return;
         }
         this.pending = null;
-        this.settle(outcome);
+        await this.settle(outcome);
     }
 
     // Une demande d'état, abandonnée au bout de 5 s. Rend toujours un résultat : ok, redirect, gone ou failed.
@@ -255,7 +255,7 @@ export default class extends Controller {
         return { kind: 'failed' };
     }
 
-    settle(outcome) {
+    async settle(outcome) {
         if ('ok' === outcome.kind || 'public' === outcome.kind) {
             const expired = 'public' === outcome.kind;
             const sessionBack = this.sessionExpired && !expired;
@@ -268,6 +268,12 @@ export default class extends Controller {
                 this.hideNotice();
             }
             Turbo.renderStreamMessage(outcome.fragments);
+            // Turbo rend les fragments à l'affichage suivant : « En direct » ne s'écrit qu'après, sinon l'ancien score resterait un
+            // instant sous ce texte.
+            await nextRender();
+            if (this.gone) {
+                return;
+            }
             this.attempt = 0;
             this.succeeded();
             if (sessionBack) {
@@ -416,6 +422,12 @@ export default class extends Controller {
             this.sessionTarget.replaceChildren();
         }
     }
+}
+
+// Résolu après le rendu des fragments que Turbo vient de recevoir (son rendu se fait à l'affichage suivant, ou au tour suivant si la page
+// est cachée : l'affichage est alors suspendu).
+function nextRender() {
+    return new Promise((resolve) => (document.hidden ? setTimeout(resolve, 0) : requestAnimationFrame(() => resolve())));
 }
 
 // Le numéro de version d'un élément (un fragment ou la cible qu'il remplace) ; null s'il n'en a pas ou s'il n'est pas un nombre entier.
