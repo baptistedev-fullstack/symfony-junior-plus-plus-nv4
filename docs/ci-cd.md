@@ -4,17 +4,23 @@ La CI est un seul fichier, [.github/workflows/ci.yml](../.github/workflows/ci.ym
 
 ## Ce qui est mesuré, et ce qui ne l'est pas
 
-**À la date de ce guide, la CI n'a pas tourné sur GitHub.** Ce qui est écrit ici est vérifié autrement :
+Premier passage sur GitHub, sur la [demande de fusion nº 1](https://github.com/baptistedev-fullstack/symfony-junior-plus-plus-nv4/pull/1), le 23 décembre 2026 : [`quality` et `docker` verts](https://github.com/baptistedev-fullstack/symfony-junior-plus-plus-nv4/actions/runs/51216802077).
 
-| Ce qui est vérifié | Comment | Résultat |
-|---|---|---|
-| La forme du workflow : trois jobs, actions épinglées, droits minimaux, aucun échec masqué | [CiWorkflowTest](../tests/Docker/CiWorkflowTest.php), qui lit `ci.yml` | passe |
-| La syntaxe et les expressions du fichier | `actionlint`, lancé pendant la construction du niveau (non relancé pour ce guide : l'outil n'est pas installé ici) | 0 erreur, rapporté |
-| Ce que fait chaque étape de `quality` | Les mêmes commandes, jouées en local : `composer validate --strict`, les lint, php-cs-fixer, le chauffage du cache de test, PHPStan, le validateur de schéma, PHPUnit | passent |
-| Ce que fait le job `docker` | `docker compose up -d --build --wait`, PHPUnit dans le conteneur, la suite `e2e`, `tests/verifier-direct.sh` | passent en local |
-| La boucle d'envoi de l'image | [tests/verifier-envoi.sh](../tests/verifier-envoi.sh), avec un faux `docker` | passe |
+| Ce qui est mesuré | Résultat de ce passage |
+|---|---|
+| Durée de `quality` | 1 min 1 s |
+| Durée de `docker` | 7 min 10 s, dont 3 min 37 s pour la suite de navigateurs |
+| PHPUnit dans `quality` | vert |
+| Couverture | 92,83 % : 246 lignes sur 265, pour un seuil de 90 % |
+| PHPUnit dans le conteneur | vert ; seul `CiWorkflowTest` est sauté, car `.github` n'est pas dans l'image |
+| Suite de navigateurs | verte, avec Chrome et `chromedriver` 158 |
+| `tests/verifier-direct.sh` | 8 étapes en 64 s |
 
-Ce qui n'a **pas** été joué en local : la mesure de couverture et son seuil de 90 % (aucune extension `pcov` ni `xdebug` sur la machine de ce guide), `composer audit` et `importmap:audit` (réseau), `bdi browser:google-chrome --os=linux` (il télécharge un pilote Linux), le Chrome du runner, et tout ce que fait GitHub lui-même (les droits du `GITHUB_TOKEN`, le registre GHCR, la file d'attente de `concurrency`). Un échec de CI à la première exécution a donc de bonnes chances de venir de là. Ce guide ne dit rien de plus que ce qui précède sur ces points.
+Ces chiffres datent de ce passage : les vôtres varieront avec le runner et le code.
+
+Deux contrôles se font aussi sans GitHub : [CiWorkflowTest](../tests/Docker/CiWorkflowTest.php) lit `ci.yml` (trois jobs, actions épinglées, droits minimaux, aucun échec masqué), et [tests/verifier-envoi.sh](../tests/verifier-envoi.sh) essaie la boucle d'envoi de l'image avec un faux `docker`.
+
+Ce que ce passage ne prouve **pas** : le job `publish`. Il ne tourne que sur `main`, donc après la fusion. Les droits du `GITHUB_TOKEN` sur le registre GHCR et la file d'attente de `concurrency` n'étaient pas encore essayés à l'écriture de cette page.
 
 ## Les trois jobs
 

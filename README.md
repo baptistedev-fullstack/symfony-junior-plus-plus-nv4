@@ -223,7 +223,6 @@ Elles sont assumées à ce niveau. Chacune renvoie à l'endroit où elle est exp
 
 - **L'image publiée n'est pas une image de production** : outils de développement, fichiers `.env` du dépôt, HTTP simple. Voir [docs/docker.md](docs/docker.md#une-image-de-développement-pas-de-production).
 - **Le job `publish` reconstruit l'image** au lieu d'envoyer celle que le job `docker` a testée, et l'étiquette `dev` peut revenir en arrière si on relance un ancien passage. Voir [docs/ci-cd.md](docs/ci-cd.md#la-limite-de-la-publication).
-- **La CI n'a pas encore tourné sur GitHub.** Voir [docs/ci-cd.md](docs/ci-cd.md#ce-qui-est-mesuré-et-ce-qui-ne-lest-pas).
 
 ## Documentation
 
