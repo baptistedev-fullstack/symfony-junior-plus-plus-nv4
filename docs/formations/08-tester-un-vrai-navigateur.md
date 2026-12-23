@@ -106,8 +106,10 @@ On ne croit pas un test qu'on n'a pas vu échouer. Pour chaque protection du con
 | La garde de version | `testALateMessageNeverLowersTheScore` (les scores affichés ne sont plus `2 - 1`, `3 - 1`, `4 - 1`) |
 | `turbo:before-cache` **et** l'effacement de `disconnect()` | `testTheBackButtonNeverLeavesAnOldScore` (« La page a dit « En direct » avec l'ancien score ») |
 | `turbo:before-cache` **seul** | aucun : `disconnect()` couvre le même cas |
-| La garde du double clic (`ignoreRepeatedSend()`) | les sept essais de [DoubleSendTest](../../tests/E2E/DoubleSendTest.php) (des buts en trop : par exemple 5 - 1 au lieu de 4 - 1, et bien plus avec une rafale) |
+| La garde du double clic (`ignoreRepeatedSend()`) | les essais de double clic, de rafale et de frappes de [DoubleSendTest](../../tests/E2E/DoubleSendTest.php) (des buts en trop : par exemple 5 - 1 au lieu de 4 - 1, et bien plus avec une rafale) |
 | La règle « un clic ignoré relance le délai » | `testABurstOfClicksCountsOneGoal` et `testRepeatedEnterCountsOneGoal` |
+| Le suivi de l'envoi (`sendStarted()`, `sendEnded()`) | `testABurstDuringASlowSendCountsOneGoal`, flux coupé (7 - 1 et 5 - 1 au lieu de 4 - 1). Avec le flux, il réussit quand même |
+| La fin de l'envoi, dans `sendEnded()` (`sending` jamais remis à `null`) | `testLeavingDuringASendDoesNotBlockTheNextPanel` (le panneau ne répond plus) |
 | `#[Lock]` du contrôleur | quatre tests PHPUnit ([la fiche 7](07-deux-arbitres.md#sans-lock-ce-qui-casse-et-ce-qui-tient)) |
 
 Les deux lignes sur le cache sont un résultat honnête : deux protections se recouvrent, et aucun test n'échoue quand on n'en retire qu'une. Le filet ne distingue pas la redondance d'une protection inutile ; c'est noté, pas corrigé.
