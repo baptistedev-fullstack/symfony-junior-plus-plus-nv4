@@ -106,7 +106,7 @@ On ne croit pas un test qu'on n'a pas vu échouer. Pour chaque protection du con
 | La garde de version | `testALateMessageNeverLowersTheScore` (les scores affichés ne sont plus `2 - 1`, `3 - 1`, `4 - 1`) |
 | `turbo:before-cache` **et** l'effacement de `disconnect()` | `testTheBackButtonNeverLeavesAnOldScore` (« La page a dit « En direct » avec l'ancien score ») |
 | `turbo:before-cache` **seul** | aucun : `disconnect()` couvre le même cas |
-| La garde du double clic (`ignoreRepeatedSend()`) | les sept essais de [DoubleSendTest](../../tests/E2E/DoubleSendTest.php) (5 - 1 au lieu de 4 - 1) |
+| La garde du double clic (`ignoreRepeatedSend()`) | les sept essais de [DoubleSendTest](../../tests/E2E/DoubleSendTest.php) (des buts en trop : par exemple 5 - 1 au lieu de 4 - 1, et bien plus avec une rafale) |
 | La règle « un clic ignoré relance le délai » | `testABurstOfClicksCountsOneGoal` et `testRepeatedEnterCountsOneGoal` |
 | `#[Lock]` du contrôleur | quatre tests PHPUnit ([la fiche 7](07-deux-arbitres.md#sans-lock-ce-qui-casse-et-ce-qui-tient)) |
 

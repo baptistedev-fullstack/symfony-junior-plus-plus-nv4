@@ -149,7 +149,9 @@ La version Doctrine n'y peut rien : elle répond à « cet écran est-il périm�
 
 **Ce que cela ne couvre pas : une page sans JavaScript.** Il n'y a alors aucune garde. Essayé dans Chrome, JavaScript coupé, sur la machine locale : à 30 ms d'écart, le second envoi porte l'ancienne version et il est refusé ; de 60 à 300 ms, la page redirigée est déjà là, et le double clic compte deux buts. Le bouton « Retirer un but » corrige. La version ne protège que du **même** formulaire envoyé deux fois ([testTheSameFormSentTwiceCountsOnce](../../tests/Controller/RefereePageTest.php)).
 
-**Pourquoi aucun test ne l'avait vu ?** Le test PHPUnit renvoyait l'ancien formulaire, ce qu'un vrai navigateur ne fait pas, et les tests de navigateurs cliquaient une seule fois. Un piège de plus : au **premier** but de la page, le défaut ne se voit pas, car le message « Enregistré » apparaît et décale les boutons. [DoubleSendTest](../../tests/E2E/DoubleSendTest.php) marque donc un but d'abord, puis double-clique vraiment.
+**Ni une rafale de clics sur un réseau lent, quand le direct est coupé.** Pendant l'envoi, le bouton est désactivé et Chrome n'émet aucun `click` : ces clics ne relancent pas le délai. Si la réponse met du temps à venir, le premier clic qui la suit peut arriver plus de 700 ms après le précédent, et il compte. Mesuré avec huit clics à 300 ms d'écart, flux coupé, 4 - 1 attendu : 6 - 1 avec 400 ms de latence, 5 - 1 avec 1 000 ms. Le double clic simple, lui, reste compté une fois, même à 1 000 ms de latence.
+
+**Pourquoi aucun test ne l'avait vu ?** Le test PHPUnit renvoyait l'ancien formulaire, alors que le navigateur, lui, a presque toujours déjà reçu le nouveau, et les tests de navigateurs cliquaient une seule fois. Un piège de plus : au **premier** but de la page, le défaut ne se voit pas, car le message « Enregistré » apparaît et décale les boutons. [DoubleSendTest](../../tests/E2E/DoubleSendTest.php) marque donc un but d'abord, puis double-clique vraiment.
 
 ## Le jeton CSRF derrière un proxy
 
