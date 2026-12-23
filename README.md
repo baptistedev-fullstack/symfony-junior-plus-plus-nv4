@@ -85,7 +85,7 @@ vendor/bin/bdi detect drivers
 symfony php bin/phpunit --testsuite e2e
 ```
 
-`bdi detect` installe le `chromedriver` dans `drivers/`. La suite dure environ trois minutes et **recharge les données du site à chaque test** : ne la lancez pas contre un site dont les données comptent : elles sont effacées. Elle refuse de viser une autre machine que `127.0.0.1` ou `localhost`. Voir [la fiche 8](docs/formations/08-tester-un-vrai-navigateur.md).
+`bdi detect` installe le `chromedriver` dans `drivers/`. La suite dure environ trois minutes et **recharge les données du site à chaque test** : ne la lancez pas contre un site dont les données comptent, car elles sont effacées. Elle refuse de viser une autre machine que `127.0.0.1` ou `localhost`. Voir [la fiche 8](docs/formations/08-tester-un-vrai-navigateur.md).
 
 ### Arrêter
 
@@ -118,6 +118,8 @@ Après chaque fusion sur `main`, la CI publie l'image sur GHCR :
 ```bash
 docker pull ghcr.io/baptistedev-fullstack/symfony-junior-plus-plus-nv4:dev
 ```
+
+Un simple `docker run` de cette image s'arrête aussitôt, car le Caddyfile attend `MERCURE_JWT_ISSUER` (essayé). Il lui faut les variables et la base que [compose.yaml](compose.yaml) donne au service `app` ; ce fichier, lui, construit sa propre image au lieu d'utiliser celle-ci.
 
 Elle porte les étiquettes `dev` et `sha-<commit>`, jamais `latest` : **c'est une image de formation (de développement), pas une image de production**. Elle contient les outils de développement, les fichiers `.env` du dépôt (dont la clé Mercure de développement, publique) et les tests. Elle tourne sans `root` et refuse de démarrer en production avec les secrets du dépôt. Voir [docs/docker.md](docs/docker.md#une-image-de-développement-pas-de-production). La CI n'a pas encore tourné sur GitHub : voir [docs/ci-cd.md](docs/ci-cd.md#ce-qui-est-mesuré-et-ce-qui-ne-lest-pas).
 
@@ -175,12 +177,14 @@ vendor/bin/php-cs-fixer check
 
 Dans l'ordre : lancer les tests, préparer le cache de test que PHPStan lit, chercher des erreurs dans le code sans l'exécuter, vérifier la mise en forme. Avec Docker, ajoutez `docker compose exec app` devant chaque commande.
 
-La couverture demande l'extension `pcov`, présente dans l'image Docker :
+La couverture demande l'extension `pcov`. **L'image Docker ne l'a pas** ; c'est la CI qui l'installe, et qui exige 90 % des lignes de `src/`. Pour la mesurer vous-même, installez `pcov` sur votre machine, puis :
 
 ```bash
-docker compose exec app php bin/phpunit --coverage-clover var/coverage/clover.xml
-docker compose exec app php tests/verifier-couverture.php var/coverage/clover.xml 90
+symfony php bin/phpunit --coverage-clover var/coverage/clover.xml
+symfony php tests/verifier-couverture.php var/coverage/clover.xml 90
 ```
+
+Sans `pcov`, PHPUnit répond « No code coverage driver available » et n'écrit aucun fichier.
 
 Un script joue le **direct réel** sur l'image construite, en production, avec de vraies sessions et de vraies pannes :
 
@@ -213,7 +217,7 @@ Elles sont assumées à ce niveau. Chacune renvoie à l'endroit où elle est exp
 - **Un but d'un collègue, affiché juste avant le clic, compte deux fois si l'arbitre clique.** La page de l'arbitre est à jour (score, journal, et formulaire avec la nouvelle version) : le clic est donc accepté. Si l'arbitre voulait saisir le même but que son collègue, il est compté deux fois. Le verrou et la version protègent d'un écran périmé, pas d'une intention en double. Voir [la fiche 7](docs/formations/07-deux-arbitres.md#le-but-du-collègue-juste-avant-le-clic).
 - **Deux saisies voulues à moins de 700 ms l'une de l'autre comptent pour une.** La page ignore le second clic, pour qu'un double clic ne marque pas deux buts. Sans JavaScript, cette garde n'existe pas, et un double clic peut compter deux buts (essayé). Voir [la fiche 7](docs/formations/07-deux-arbitres.md#le-double-clic-que-la-version-ne-voit-pas).
 - **Un seul serveur.** Le hub est local (aucun historique, mémoire du processus) et le verrou est un `flock` (il ne se partage pas entre machines). Plusieurs conteneurs `app` auraient chacun leur hub et leur verrou. Voir [la fiche 3](docs/formations/03-le-hub-dans-frankenphp.md#un-seul-serveur) et [la fiche 7](docs/formations/07-deux-arbitres.md#le-verrou-avec-flock).
-- **Le jeton CSRF est vérifié par l'origine de la requête** : si le navigateur n'envoie pas `Sec-Fetch-Site` (les navigateurs récents l'envoient en HTTPS), la vérification compare `Origin` à l'adresse que Symfony voit : derrière un proxy qui réécrit l'hôte ou le schéma, elle peut alors refuser des saisies valides (déduit du code, aucun proxy essayé). Voir [la fiche 7](docs/formations/07-deux-arbitres.md#le-jeton-csrf-derrière-un-proxy).
+- **Le jeton CSRF est vérifié par l'origine de la requête** : si le navigateur n'envoie pas `Sec-Fetch-Site` (les navigateurs récents l'envoient en HTTPS : connu, non essayé ici), la vérification compare `Origin` à l'adresse que Symfony voit : derrière un proxy qui réécrit l'hôte ou le schéma, elle peut alors refuser des saisies valides (déduit du code, aucun proxy essayé). Voir [la fiche 7](docs/formations/07-deux-arbitres.md#le-jeton-csrf-derrière-un-proxy).
 
 **L'image et la CI :**
 

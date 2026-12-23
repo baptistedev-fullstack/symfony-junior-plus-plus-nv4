@@ -100,7 +100,7 @@ Note : la session est aussi par hôte. Connecté sur `localhost`, vous ne l'ête
 
 ## Expiration et renouvellement
 
-Le jeton dure une heure (`mercure.default_cookie_lifetime: 3600`, le paramètre `app.mercure.cookie_lifetime`), et le cookie aussi. Que se passe-t-il à l'expiration ? Deux choses. Le hub **ferme** le flux d'un abonné au plus tard à l'échéance de son jeton (mesuré sur l'image du projet, avec des jetons de 15 et de 40 s : flux fermés à 7 s et à 31 s, donc avant `exp` ; avec un jeton d'une heure, le flux est resté ouvert). Et le navigateur cesse d'envoyer le cookie. Le flux se rouvre alors (le hub ferme de toute façon chaque flux au bout de neuf minutes environ), et le hub ne voit plus de jeton : l'abonné devient **anonyme**, et le panneau privé ne vient plus. Silencieusement.
+Le jeton dure une heure (`mercure.default_cookie_lifetime: 3600`, le paramètre `app.mercure.cookie_lifetime`), et le cookie aussi. Que se passe-t-il à l'expiration ? Deux choses. Le hub **ferme** le flux d'un abonné au plus tard à l'échéance de son jeton (mesuré sur l'image du projet, avec des jetons de 15 et de 40 s : flux fermés à 7 s et à 31 s, donc avant `exp` ; avec un jeton d'une heure, le flux était encore ouvert au bout de 75 s, la durée de l'observation). Et le navigateur cesse d'envoyer le cookie. Le flux se rouvre alors (le hub ferme de toute façon chaque flux au bout de neuf minutes environ), et le hub ne voit plus de jeton : l'abonné devient **anonyme**, et le panneau privé ne vient plus. Silencieusement.
 
 La page de l'arbitre évite ce cas : elle **se recharge avant**. Trois chiffres, dans [config/services.yaml](../../config/services.yaml) :
 

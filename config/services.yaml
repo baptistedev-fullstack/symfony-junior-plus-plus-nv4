@@ -14,8 +14,9 @@ parameters:
 
     # Le jeton de l'arbitre (le cookie posé par turbo_stream_from) dure une heure : config/packages/mercure.yaml.
     # La page de l'arbitre se recharge avant son expiration, après 3 000 s (50 minutes). Sans cela, au bout d'une heure, la
-    # reconnexion du navigateur se ferait en anonyme (le hub ferme d'ailleurs le flux à l'échéance du jeton) : le hub ne dit rien, le panneau privé ne vient plus. Si l'arbitre est en
-    # train d'agir à l'échéance, le rechargement attend, mais pas au-delà de 3 300 s : les 300 s restants sont la dernière marge.
+    # reconnexion du navigateur se ferait en anonyme (le hub ferme d'ailleurs le flux à l'échéance du jeton) : le hub ne dit rien,
+    # le panneau privé ne vient plus. Si l'arbitre est en train d'agir à l'échéance, le rechargement attend, mais pas au-delà de
+    # 3 300 s : les 300 s restants sont la dernière marge.
     # LiveStateTest garde ce lien : 3 000 < 3 300 < 3 600.
     app.mercure.cookie_lifetime: 3600
     app.live.renew_after: 3000
