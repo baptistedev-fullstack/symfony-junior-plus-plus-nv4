@@ -1,0 +1,9 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Page introuvable - Scores en direct{% endblock %}
+
+{% block body %}
+    <h1>Cette page n'existe pas.</h1>
+    <p>La page demandée n'existe pas, ou plus.</p>
+    <p><a href="{{ path('app_game_index') }}">Revenir à la liste des matchs</a></p>
+{% endblock %}

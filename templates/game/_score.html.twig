@@ -1,0 +1,12 @@
+{# Rendu aussi hors requête, par le hub : rien ici ne lit app, la requête ou l'utilisateur. #}
+<div id="score-{{ game.id }}" data-version="{{ game.version }}" class="score">
+    <p class="score-line">
+        <span class="team team-home">{{ game.homeTeam }}</span>
+        <strong class="score-value">{{ game.homeScore }} - {{ game.awayScore }}</strong>
+        <span class="team team-away">{{ game.awayTeam }}</span>
+    </p>
+    <p class="score-meta">
+        <span class="status status-{{ game.status.value }}">{{ game.status.label }}</span>
+        <time datetime="{{ game.kickoffAt|date('c') }}">{{ game.kickoffAt|format_datetime(pattern: "EEEE d MMMM y 'à' HH:mm", locale: 'fr') }}</time>
+    </p>
+</div>

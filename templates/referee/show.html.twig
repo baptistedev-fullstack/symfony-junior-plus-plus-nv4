@@ -1,0 +1,29 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Saisie : {{ game.homeTeam }} - {{ game.awayTeam }} - Scores en direct{% endblock %}
+
+{% block javascripts %}
+    {{ parent() }}
+    {# Jamais gardée par Turbo : une copie montrée au retour arrière porterait un cookie Mercure peut-être proche de l'expiration. #}
+    {{ turbo_exempts_page_from_cache() }}
+{% endblock %}
+
+{% block body %}
+    <h1>Saisie : {{ game.homeTeam }} - {{ game.awayTeam }}</h1>
+
+    {{ include('game/_score.html.twig') }}
+
+    {# « private » : turbo_stream_from() pose le cookie Mercure (le contrôleur y a ajouté le motif des canaux d'arbitrage), ici et nulle part ailleurs. #}
+    {{ include('live/_source.html.twig', {
+        stateUrl: path('app_referee_state', {id: game.id}),
+        private: true,
+        renewAfter: renewAfter,
+        renewLimit: renewLimit,
+        publicStateUrl: path('app_game_state', {id: game.id}),
+        loginUrl: path('app_login'),
+    }) }}
+
+    {{ include('referee/_panel.html.twig') }}
+
+    <p><a href="{{ path('app_game_show', {id: game.id}) }}">Voir la page publique du match</a></p>
+{% endblock %}

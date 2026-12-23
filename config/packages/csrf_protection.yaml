@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../schema.json
+# Enable stateless CSRF protection
+framework:
+    csrf_protection:
+        stateless_token_ids:
+            - authenticate
+            - logout
+            - switch_user
+            # La saisie de l'arbitre : le jeton est le même pour tous, donc le panneau peut être rendu hors requête et diffusé.
+            - score

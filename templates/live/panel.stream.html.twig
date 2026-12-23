@@ -1,0 +1,6 @@
+{# Le panneau de saisie, avec le journal et le nom des arbitres : envoyé aux arbitres seulement (message privé). Reçoit « game » et « entries ». #}
+<turbo-stream action="replace" method="morph" target="panel-{{ game.id }}" data-version="{{ game.version }}">
+    <template>
+        {{ include('referee/_panel.html.twig') }}
+    </template>
+</turbo-stream>

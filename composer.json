@@ -1,26 +1,62 @@
 {
     "type": "project",
-    "license": "proprietary",
+    "license": ["MIT"],
     "minimum-stability": "stable",
     "prefer-stable": true,
     "require": {
-        "php": ">=8.4",
+        "php": ">=8.5.12",
         "ext-ctype": "*",
         "ext-iconv": "*",
+        "doctrine/doctrine-bundle": "^3.4",
+        "doctrine/doctrine-migrations-bundle": "^4.0",
+        "doctrine/orm": "^3.8",
+        "symfony/asset-mapper": "8.2.*",
+        "symfony/clock": "8.2.*",
         "symfony/console": "8.2.*",
         "symfony/dotenv": "8.2.*",
         "symfony/flex": "^2",
+        "symfony/form": "8.2.*",
         "symfony/framework-bundle": "8.2.*",
+        "symfony/http-client": "8.2.*",
+        "symfony/lock": "8.2.*",
+        "symfony/mercure-bundle": "^0.7.0",
+        "symfony/monolog-bundle": "^4.1",
+        "symfony/rate-limiter": "8.2.*",
         "symfony/runtime": "8.2.*",
-        "symfony/yaml": "8.2.*"
+        "symfony/security-bundle": "8.2.*",
+        "symfony/stimulus-bundle": "^3.9",
+        "symfony/translation": "8.2.*",
+        "symfony/twig-bundle": "8.2.*",
+        "symfony/uid": "8.2.*",
+        "symfony/ux-turbo": "^3.9",
+        "symfony/validator": "8.2.*",
+        "symfony/yaml": "8.2.*",
+        "twig/extra-bundle": "^3.32",
+        "twig/intl-extra": "^3.32"
     },
     "require-dev": {
+        "dama/doctrine-test-bundle": "^8.8",
+        "dbrekelmans/bdi": "^1.4",
+        "doctrine/doctrine-fixtures-bundle": "^4.3",
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "phpstan/extension-installer": "^1.4",
+        "phpstan/phpstan": "^2.4",
+        "phpstan/phpstan-doctrine": "^2.1",
+        "phpstan/phpstan-symfony": "^2.1",
+        "phpunit/phpunit": "^13.5",
+        "symfony/browser-kit": "8.2.*",
+        "symfony/css-selector": "8.2.*",
+        "symfony/maker-bundle": "^1.68",
+        "symfony/panther": "^2.4",
+        "symfony/phpunit-bridge": "^8.2",
+        "symfony/process": "8.2.*"
     },
     "config": {
         "allow-plugins": {
             "php-http/discovery": true,
             "symfony/flex": true,
-            "symfony/runtime": true
+            "symfony/runtime": true,
+            "phpstan/extension-installer": true
         },
         "bump-after-update": true,
         "sort-packages": true
@@ -50,7 +86,8 @@
     "scripts": {
         "auto-scripts": {
             "cache:clear": "symfony-cmd",
-            "assets:install %PUBLIC_DIR%": "symfony-cmd"
+            "assets:install %PUBLIC_DIR%": "symfony-cmd",
+            "importmap:install": "symfony-cmd"
         },
         "post-install-cmd": [
             "@auto-scripts"
@@ -65,7 +102,10 @@
     "extra": {
         "symfony": {
             "allow-contrib": false,
-            "require": "8.2.*"
+            "require": "8.2.*",
+            "docker": "true"
         }
-    }
+    },
+    "name": "baptistedev-fullstack/symfony-junior-plus-plus-nv4",
+    "description": "Formation Symfony 8.2, Junior++ Nv4 : tableau de scores de football en direct, avec Mercure et Turbo"
 }

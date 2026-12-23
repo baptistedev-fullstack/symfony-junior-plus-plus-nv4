@@ -1,0 +1,42 @@
+# Ajouté à compose.yaml (sans compose.override.yaml) par tests/verifier-direct.sh : l'image telle qu'elle est construite, sans
+# dossier monté, en prod (APP_ENV=prod, APP_DEBUG=0).
+#
+# Rien de secret n'est écrit ici : le script tire au hasard, à chaque lancement, APP_SECRET et la clé du hub (MERCURE_JWT_SECRET),
+# et les passe par l'environnement. La clé de développement du dépôt est publique : la prod la refuse (docker/entrypoint.sh).
+x-prod: &prod
+  APP_ENV: prod
+  APP_DEBUG: "0"
+  APP_SECRET: "${APP_SECRET:?APP_SECRET doit venir de l'environnement ; tests/verifier-direct.sh en tire un au hasard}"
+
+services:
+  app:
+    environment:
+      <<: [*prod]
+      MERCURE_JWT_SECRET: "${MERCURE_JWT_SECRET:?MERCURE_JWT_SECRET doit venir de l'environnement ; tests/verifier-direct.sh en tire une au hasard}"
+      # Le Caddyfile passe ce texte à la directive « frankenphp ». Hors worker, chaque requête occupe un fil PHP pendant toute sa
+      # durée, verrou compris : le script lance dix saisies qui attendent le même verrou, il lui faut au moins dix fils. Par défaut,
+      # FrankenPHP en ouvre deux par cœur : huit sur un runner à quatre cœurs.
+      FRANKENPHP_CONFIG: |-
+        num_threads 24
+
+  # Une seconde application, qui publie dans le hub de la première avec une AUTRE clé : le hub la refuse (401). Démarrée par le
+  # script seulement (profil « cle »), sur un port choisi par Docker. Son propre hub, dans le même conteneur, ne sert à personne.
+  app-cle:
+    profiles: ["cle"]
+    extends:
+      file: compose.yaml
+      service: app
+    ports: !override
+      - "127.0.0.1::80"
+    environment:
+      <<: [*prod]
+      MERCURE_URL: http://app/.well-known/mercure
+      MERCURE_JWT_SECRET: "${MERCURE_JWT_SECRET_AUTRE:?MERCURE_JWT_SECRET_AUTRE doit venir de l'environnement ; tests/verifier-direct.sh en tire une au hasard}"
+      FRANKENPHP_CONFIG: |-
+        num_threads 8
+    depends_on:
+      app:
+        condition: service_healthy
+        required: true
+      database:
+        condition: service_healthy

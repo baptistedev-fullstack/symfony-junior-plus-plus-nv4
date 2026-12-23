@@ -1,0 +1,316 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# bash -eo pipefail : une commande en échec au milieu d'un tube fait échouer l'étape (le défaut, bash -e, l'ignore).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        # Épinglée par digest (l'index multi-architecture) ; l'étiquette est postgres:16-alpine.
+        image: postgres@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416
+        env:
+          POSTGRES_DB: app
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: '!ChangeMe!'
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -d app -U app"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # La base de la CI, jetable. Les tests utilisent app_test : Doctrine ajoute le suffixe _test.
+      DATABASE_URL: 'postgresql://app:!ChangeMe!@127.0.0.1:5432/app?serverVersion=16&charset=utf8'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          # « none » retire toutes les extensions que l'image du runner charge d'office (redis en tête : elle a cassé
+          # Junior++Nv2), puis la liste ne remet que celles dont le projet, Composer, PHPUnit, PHP CS Fixer et PHPStan ont
+          # besoin. Rien dans src/, config/ ni tests/ ne s'appuie sur redis, apcu ou memcached.
+          # pdo_pgsql : la base. pcntl : les tests de verrou lancent de vrais processus. intl : les dates en français.
+          extensions: none, ctype, curl, dom, fileinfo, filter, iconv, intl, mbstring, openssl, pcntl, pdo, pdo_pgsql, phar, simplexml, sodium, tokenizer, xml, xmlwriter, zip
+          tools: composer
+          # pcov mesure la couverture des tests, plus vite que Xdebug.
+          coverage: pcov
+          # Le php.ini de production de setup-php met zend.assertions à -1 : les « assert() » du code ne s'exécutent plus, et
+          # leurs lignes comptent comme non couvertes. Les tests tournent comme en développement, assertions actives.
+          ini-values: zend.assertions=1
+
+      - name: Vérifier les extensions chargées
+        run: |
+          php -m | sort > "$RUNNER_TEMP/extensions.txt"
+          cat "$RUNNER_TEMP/extensions.txt"
+          # Une extension de cache ou de débogage qui s'inviterait changerait le comportement des tests.
+          if grep -Eqx 'redis|apcu|memcached|xdebug' "$RUNNER_TEMP/extensions.txt"; then
+            echo "::error::une extension qui n'est pas dans la liste est chargée"
+            exit 1
+          fi
+          # Les assertions doivent être actives : sinon leurs lignes comptent comme non couvertes (voir « ini-values »).
+          [ "$(php -r 'echo ini_get("zend.assertions");')" = "1" ] || { echo "::error::zend.assertions ne vaut pas 1"; exit 1; }
+          for extension in pcov pdo_pgsql pcntl intl; do
+            grep -qx "$extension" "$RUNNER_TEMP/extensions.txt" || { echo "::error::l'extension $extension manque"; exit 1; }
+          done
+
+      - name: Repérer le cache Composer
+        id: composer-cache
+        run: |
+          dir=$(composer config cache-files-dir)
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Restaurer le cache Composer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Valider composer.json
+        run: composer validate --strict
+
+      - name: Installer les dépendances
+        run: composer install --no-interaction --prefer-dist
+
+      # Stimulus et Turbo viennent de jsDelivr : sans assets/vendor, les pages qui appellent importmap() échouent, donc les tests
+      # de pages, l'analyse et la compilation des assets plus bas. Les paquets sont copiés ici, comme le fait le Dockerfile.
+      - name: Installer les paquets JavaScript
+        run: php bin/console importmap:install
+
+      - name: Linter la configuration YAML
+        run: php bin/console lint:yaml config --parse-tags
+
+      - name: Linter les gabarits Twig
+        run: php bin/console lint:twig templates
+
+      - name: Linter le conteneur
+        run: php bin/console lint:container
+
+      - name: Vérifier le style du code
+        run: vendor/bin/php-cs-fixer fix --dry-run --diff
+
+      # PHPStan lit le conteneur de test (var/cache/test/App_KernelTestDebugContainer.xml, voir phpstan.dist.neon) :
+      # il doit exister avant l'analyse.
+      - name: Chauffer le cache de test
+        env:
+          APP_ENV: test
+        run: php bin/console cache:warmup
+
+      - name: Analyser le code avec PHPStan
+        # La limite par défaut, 128 Mo, est dépassée.
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=512M
+
+      # La CI crée et migre la base de test : les tests ne le font pas.
+      - name: Créer la base de test
+        run: php bin/console doctrine:database:create --env=test --if-not-exists
+
+      - name: Appliquer les migrations
+        run: php bin/console doctrine:migrations:migrate --env=test --no-interaction
+
+      # Sans --skip-sync : le mapping ET le schéma réel de PostgreSQL doivent s'accorder.
+      - name: Valider le schéma contre PostgreSQL
+        run: php bin/console doctrine:schema:validate --env=test
+
+      # La suite par défaut : sans les tests de navigateurs (suite « e2e », dans le job docker). Avec les tests de verrou, qui
+      # lancent de vrais processus contre un vrai verrou et une vraie base.
+      - name: Lancer les tests avec la couverture
+        run: php bin/phpunit --coverage-clover var/coverage/clover.xml
+
+      - name: Vérifier le seuil de couverture
+        run: php tests/verifier-couverture.php var/coverage/clover.xml 90
+
+      # La boucle d'envoi de l'image, avec un faux « docker » : réussite au deuxième essai, puis trois échecs.
+      - name: Essayer la boucle d'envoi de l'image
+        run: bash tests/verifier-envoi.sh
+
+      - name: Auditer les dépendances PHP
+        run: composer audit
+
+      # Jeton créé par GitHub pour ce job, en lecture seule : sans lui, la limite par adresse IP fait échouer l'audit au hasard.
+      - name: Auditer les dépendances JavaScript
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: php bin/console importmap:audit
+
+      # En dernier : la commande écrit dans public/assets et var/assets, que rien d'autre n'utilise ensuite.
+      # En production, un import introuvable fait échouer la compilation (missing_import_mode: strict).
+      - name: Compiler les assets comme en production
+        env:
+          APP_ENV: prod
+          APP_DEBUG: '0'
+        run: php bin/console asset-map:compile
+
+      # Une compilation qui réussit sans rien produire ne doit pas passer : le manifeste (dans var/assets, voir metadata_dir) existe
+      # et nomme le contrôleur du direct, qui est compilé avec son empreinte dans le nom du fichier, comme Turbo.
+      - name: Contrôler les assets compilés
+        run: |
+          test -s var/assets/manifest.json || { echo "::error::var/assets/manifest.json est absent ou vide"; exit 1; }
+          grep -q 'live_controller\.js' var/assets/manifest.json || { echo "::error::le contrôleur du direct n'est pas dans le manifeste"; exit 1; }
+          compare() { ls "$@" > /dev/null 2>&1; }
+          compare public/assets/controllers/live_controller-*.js || { echo "::error::le contrôleur du direct n'est pas compilé"; exit 1; }
+          compare public/assets/vendor/@hotwired/turbo/turbo.index-*.js || { echo "::error::Turbo n'est pas compilé"; exit 1; }
+
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Chrome sur un runner : sans bac à sable utilisable (espaces de noms restreints), il refuse de démarrer sans cette option.
+      PANTHER_NO_SANDBOX: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pour la suite « e2e » : Chrome et son pilote sont ceux du runner, PHP et Composer aussi (les tests tournent sur le runner,
+      # ils pilotent Docker par « docker compose exec »). Même liste d'extensions que le job quality, sans pcov.
+      - name: Installer PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: none, ctype, curl, dom, fileinfo, filter, iconv, intl, mbstring, openssl, pcntl, pdo, pdo_pgsql, phar, simplexml, sodium, tokenizer, xml, xmlwriter, zip
+          tools: composer
+          coverage: none
+
+      - name: Repérer le cache Composer
+        id: composer-cache
+        run: |
+          dir=$(composer config cache-files-dir)
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Restaurer le cache Composer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Installer les dépendances
+        run: composer install --no-interaction --prefer-dist
+
+      # Le développement : compose.yaml et compose.override.yaml. L'image est construite ici, avec son code (rien n'est monté).
+      - name: Construire l'image et démarrer la base et le site
+        run: docker compose up -d --build --wait --wait-timeout 180
+
+      # Les tests PHPUnit du conteneur ont leur base (app_test), à créer et à migrer ; le site, lui, travaille sur « app », que
+      # la suite e2e migre elle-même.
+      - name: Préparer la base de test dans le conteneur
+        run: |
+          docker compose exec -T app php bin/console doctrine:database:create --env=test --if-not-exists
+          docker compose exec -T app php bin/console doctrine:migrations:migrate --env=test --no-interaction
+
+      - name: Lancer les tests dans le conteneur
+        run: docker compose exec -T app php bin/phpunit
+
+      # Le pilote doit avoir la version majeure de Chrome. « bdi browser:google-chrome » lit la version de Google Chrome installé sur le
+      # runner et télécharge le chromedriver correspondant (Chrome for Testing) dans drivers/, où la suite e2e le cherche. Contrairement
+      # à « bdi detect », il ne regarde que Chrome (pas Firefox) et sort en erreur s'il n'installe rien. Un pilote d'une autre version
+      # ferait échouer le démarrage de la session. L'étape compare les deux versions majeures elle-même, avec un message qui dit pourquoi.
+      - name: Installer le chromedriver de la version de Chrome du runner
+        run: |
+          chrome="$(google-chrome --version)" || { echo "::error::google-chrome n'est pas installé sur ce runner : la suite e2e n'a pas de navigateur."; exit 1; }
+          echo "$chrome"
+          vendor/bin/bdi browser:google-chrome --os=linux drivers || { echo "::error::bdi n'a pas pu installer le chromedriver de $chrome (voir son message plus haut). Sans pilote, la suite e2e ne démarre pas."; exit 1; }
+          driver="$(drivers/chromedriver --version)" || { echo "::error::drivers/chromedriver ne démarre pas."; exit 1; }
+          echo "$driver"
+          chrome_major="$(printf '%s' "$chrome" | grep -oE '[0-9]+' | head -n 1)"
+          driver_major="$(printf '%s' "$driver" | grep -oE '[0-9]+' | head -n 1)"
+          [ "$chrome_major" = "$driver_major" ] || { echo "::error::Chrome $chrome_major, chromedriver $driver_major : les versions majeures diffèrent."; exit 1; }
+
+      # Des navigateurs réels (Chrome lancé par Panther, un profil neuf par navigateur) contre le site du conteneur, sur 127.0.0.1:8080.
+      - name: Lancer la suite de navigateurs (e2e)
+        run: php bin/phpunit --testsuite e2e
+
+      # La preuve du niveau : le direct en prod (APP_ENV=prod, APP_DEBUG=0), dans un projet Compose à lui, avec de vraies sessions,
+      # dix saisies qui attendent le même verrou, soixante abonnés, un hub qui refuse la clé ou qui ne répond plus, un redémarrage.
+      - name: Essayer le direct en prod
+        run: bash tests/verifier-direct.sh
+
+      # Captures d'écran et journal de la console de chaque navigateur, écrits par la suite e2e dans var/e2e/ quand un test échoue.
+      - name: Garder les captures des tests de navigateurs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-captures
+          path: var/e2e/
+          if-no-files-found: ignore
+          retention-days: 5
+
+      - name: Afficher les journaux des conteneurs en cas d'échec
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Arrêter les conteneurs
+        if: always()
+        run: docker compose down -v
+
+  # Seulement après un push sur main, et seulement si les deux autres jobs sont verts. Le seul job qui écrit :
+  # packages: write, pour envoyer l'image sur GHCR avec le GITHUB_TOKEN du dépôt.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [quality, docker]
+    # Un seul envoi à la fois : sans cela, deux push rapprochés peuvent finir dans le désordre et laisser l'étiquette
+    # dev sur le plus ancien. Un envoi en cours n'est pas interrompu ; le plus récent attend, et un envoi plus ancien
+    # encore en attente est abandonné.
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/baptistedev-fullstack/symfony-junior-plus-plus-nv4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Se connecter à GHCR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      # sha-<7 premiers caractères du commit> et dev, jamais latest : c'est une image de formation (dev), pas une
+      # image de production (le Dockerfile le dit aussi dans org.opencontainers.image.description). Le label source
+      # relie le paquet GHCR au dépôt ; title, url, vendor et version remplacent ceux hérités de l'image FrankenPHP.
+      # Construite UNE fois : un envoi raté ne la reconstruit pas.
+      - name: Construire l'image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.title=symfony-junior-plus-plus-nv4" \
+            --label "org.opencontainers.image.url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.vendor=$GITHUB_REPOSITORY_OWNER" \
+            --label "org.opencontainers.image.version=sha-${GITHUB_SHA::7}" \
+            --tag "$IMAGE:sha-${GITHUB_SHA::7}" \
+            --tag "$IMAGE:dev" \
+            .
+
+      # Trois essais au plus par étiquette, 15 secondes d'écart, sans reconstruire ; trois échecs font échouer le job.
+      # La boucle est dans tests/envoyer-image.sh, essayée avec un faux docker par tests/verifier-envoi.sh (job quality).
+      - name: Envoyer l'image
+        run: bash tests/envoyer-image.sh "$IMAGE:sha-${GITHUB_SHA::7}" "$IMAGE:dev"
+
+      - name: Se déconnecter de GHCR
+        if: always()
+        run: docker logout ghcr.io

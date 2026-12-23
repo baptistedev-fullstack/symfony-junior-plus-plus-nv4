@@ -1,0 +1,87 @@
+# Configuration du serveur de l'image : FrankenPHP (Caddy) sert l'application ET le hub Mercure, dans le même processus.
+# Il n'y a donc ni conteneur Mercure, ni port de plus. L'image le copie dans /etc/frankenphp/Caddyfile.
+#
+# Ce fichier part de celui de l'image dunglas/frankenphp. Gardé tel quel parce qu'il est utile :
+#   - le masquage des paramètres « authorization » et « access_token » dans les journaux (voir « log » plus bas) : un jeton écrit
+#     dans un journal est un jeton volé, même si ce hub ne lit pas le jeton d'une adresse (voir « log ») ;
+#   - l'exclusion du flux Mercure de la compression (voir « encode » plus bas) ;
+#   - skip_install_trust : le conteneur ne touche pas aux certificats de la machine.
+# Retiré parce que sans objet ici : le dossier Caddyfile.d, les variables CADDY_GLOBAL_OPTIONS, CADDY_EXTRA_CONFIG et
+# CADDY_SERVER_EXTRA_DIRECTIVES, et vulcain. Ajouté : le bloc « mercure ».
+#
+# Les valeurs secrètes ne sont jamais écrites ici : elles viennent de l'environnement du conteneur (compose.yaml), qui est
+# aussi ce que lit Symfony. {$NOM} est remplacé quand le fichier est lu ; {env.NOM} est lu quand le serveur tourne.
+# Le module Mercure ne développe pas {env.NOM} pour l'émetteur ni pour le nom du cookie : il compare le texte tel quel (essayé :
+# avec {env.MERCURE_JWT_ISSUER}, une publication portant le vrai émetteur est refusée en 401, et seul un jeton dont l'émetteur est
+# le texte « {env.MERCURE_JWT_ISSUER} » passe ; avec {env.MERCURE_COOKIE_NAME}, le cookie n'est pas lu et l'abonné est anonyme).
+# Ces deux-là prennent donc {$NOM}. Les clés, elles, acceptent {env.NOM}.
+
+{
+	skip_install_trust
+	# L'API d'administration de Caddy n'est pas utilisée : on ne l'expose pas.
+	admin off
+
+	# Réglages de FrankenPHP par l'environnement, comme dans le Caddyfile de l'image : vide par défaut. Seul tests/compose.prod.yaml
+	# s'en sert (num_threads), pour que le script de contrôle ait assez de fils PHP pour dix saisies simultanées.
+	frankenphp {
+		{$FRANKENPHP_CONFIG}
+	}
+}
+
+# « :80 » par défaut (variable SERVER_NAME de l'image) : HTTP simple, pour n'importe quel nom de domaine.
+{$SERVER_NAME:localhost} {
+	# Les journaux d'accès vont sur la sortie d'erreur, au format JSON. Ce hub lit le jeton d'un abonné dans le cookie ou dans
+	# l'en-tête « Authorization » : un jeton passé dans l'adresse (« ?authorization=… » ou « ?access_token=… ») est ignoré, et
+	# l'abonné est alors traité en anonyme (essayé). Personne n'envoie ces paramètres ici ; ils sont masqués quand même (REDACTED),
+	# pour qu'un jeton qui s'y trouverait par erreur n'arrive jamais dans un journal. L'en-tête est masqué par défaut par Caddy.
+	log {
+		format filter {
+			request>uri query {
+				replace authorization REDACTED
+				replace access_token REDACTED
+			}
+		}
+	}
+
+	root {$SERVER_ROOT:public/}
+
+	# Un flux compressé coûte de la mémoire par abonné et ouvre la voie aux attaques de type BREACH :
+	# tout est compressé, sauf le flux Mercure.
+	@compressible not path /.well-known/mercure
+	encode @compressible zstd br gzip
+
+	mercure {
+		# L'émetteur (iss) que doivent porter les jetons. Le hub refuse un jeton d'un autre émetteur. Symfony écrit la même
+		# valeur dans ses jetons (MERCURE_JWT_ISSUER, voir config/packages/mercure.yaml).
+		issuer {$MERCURE_JWT_ISSUER} {
+			# Qui peut PUBLIER : un jeton signé avec cette clé. Seule l'application la connaît.
+			publisher {
+				jwt {env.MERCURE_JWT_SECRET} HS256
+			}
+			# Qui peut S'ABONNER à un sujet privé : un jeton signé avec la même clé, que Symfony pose dans un cookie.
+			# Un jeton d'abonné n'a aucun droit de publier : le hub répond 403 (essayé avec le vrai hub).
+			subscriber {
+				jwt {env.MERCURE_JWT_SECRET} HS256
+			}
+		}
+
+		# Le public (sans cookie) peut s'abonner aux sujets publics : c'est voulu, ce sont les scores. Un sujet privé ne
+		# lui envoie rien. Sans cette ligne, il faudrait un jeton pour voir un score.
+		anonymous
+
+		# Aucun historique : les messages ne sont gardés qu'en mémoire (transport « local »). Le transport par défaut, « bolt »,
+		# écrit mercure.db, sans limite de taille, et y garderait le panneau privé, donc le nom des arbitres. Le hub ne rejoue
+		# donc rien à une reconnexion (Last-Event-ID) : c'est la page qui redemande l'état (assets/controllers/live_controller.js).
+		transport local
+
+		# Le nom du cookie qui porte le jeton de l'arbitre. Il DOIT être le même que celui que Symfony lit (MERCURE_COOKIE_NAME) :
+		# si les deux diffèrent, le hub ne voit pas le cookie, ne dit rien, et traite l'arbitre en anonyme. En HTTP, un
+		# navigateur refuse le préfixe « __Secure- » : « mercure_access_token » ; en HTTPS : « __Secure-mercure_access_token ».
+		cookie_name {$MERCURE_COOKIE_NAME}
+
+		# Volontairement absents : « subscriptions » (l'API qui liste les abonnés d'un sujet) et l'interface de démonstration.
+		# Ni l'une ni l'autre n'est utile ici, et la première donnerait des informations à ceux qui s'y abonnent.
+	}
+
+	php_server
+}

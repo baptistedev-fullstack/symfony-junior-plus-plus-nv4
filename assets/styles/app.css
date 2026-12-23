@@ -1,0 +1,135 @@
+:root {
+    --ink: #1a2433;
+    --muted: #465061;
+    --bg: #f6f8fb;
+    --card: #ffffff;
+    --line: #c3cdd9;
+    --accent: #0b4f9c;
+    --accent-dark: #083c78;
+    --accent-ink: #ffffff;
+    --head: #1a2433;
+    --head-ink: #ffffff;
+    --ok-bg: #e3f4e3;
+    --ok-line: #1c6b2a;
+    --err-bg: #fde8e8;
+    --err-line: #9b1c1c;
+    --live: #9b1c1c;
+    --warn-bg: #fff3d6;
+    --warn-line: #8a5a00;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 1rem/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+main, .site-header nav { max-inline-size: 60rem; margin-inline: auto; padding: 1rem; }
+main:focus { outline: none; }
+
+.site-header { background: var(--head); color: var(--head-ink); }
+.site-header nav { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; padding-block: .75rem; }
+.site-header a, .site-header .member-name { color: var(--head-ink); }
+.site-header .brand { font-weight: 700; font-size: 1.1rem; text-decoration: none; }
+.site-header form { margin: 0 0 0 auto; }
+.site-header .login-link { margin-inline-start: auto; }
+.site-header button { background: transparent; color: var(--head-ink); border: 1px solid var(--head-ink); }
+.site-header button:hover { background: #ffffff; color: var(--head); }
+
+.skip { position: absolute; left: -999rem; background: var(--accent); color: var(--accent-ink); padding: .5rem 1rem; }
+.skip:focus { left: 0; top: 0; z-index: 10; }
+
+.visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+h1 { font-size: clamp(1.5rem, 5vw, 2rem); line-height: 1.2; margin: 1rem 0 .75rem; overflow-wrap: anywhere; }
+
+a { color: var(--accent); text-underline-offset: .15em; }
+a:focus-visible, button:focus-visible, input:focus-visible, main:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+}
+.site-header a:focus-visible, .site-header button:focus-visible, .skip:focus-visible { outline-color: #ffffff; }
+
+button {
+    padding: .55rem 1rem;
+    border: 1px solid var(--accent);
+    border-radius: .4rem;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+button:hover { background: var(--accent-dark); }
+
+label { display: block; font-weight: 600; margin-bottom: .25rem; }
+input {
+    max-inline-size: 100%;
+    padding: .55rem .7rem;
+    border: 1px solid #5d6878;
+    border-radius: .4rem;
+    background: #ffffff;
+    color: var(--ink);
+    font: inherit;
+}
+.field { margin-bottom: 1.1rem; }
+.field input { inline-size: 100%; max-inline-size: 40rem; }
+
+/* .live-session : le message de la page de l'arbitre dont la session a expiré (écrit par le contrôleur « live »). */
+.flash, .form-errors, .live-session { border-left: 4px solid var(--err-line); background: var(--err-bg); padding: .6rem .9rem; border-radius: .3rem; }
+.flash, .live-session { margin: .5rem 0; }
+.flash-success { border-left-color: var(--ok-line); background: var(--ok-bg); }
+.flash-warning { border-left-color: var(--warn-line); background: var(--warn-bg); }
+.form-errors { margin: 0 0 1rem; list-style: none; }
+.error-label { font-weight: 700; color: var(--err-line); }
+
+/* Liste et page d'un match */
+.games { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+.game { background: var(--card); border: 1px solid var(--line); border-radius: .5rem; padding: .75rem 1rem; }
+.game-link { margin: .25rem 0 0; }
+
+.score { background: var(--card); border: 1px solid var(--line); border-radius: .5rem; padding: .75rem 1rem; }
+.game .score { border: 0; padding: 0; }
+.score p { margin: 0 0 .35rem; }
+/* À 320 px, les noms passent à la ligne : le score reste au milieu, sans défilement horizontal. */
+.score-line { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: .5rem; align-items: center; font-size: 1.1rem; }
+.team { overflow-wrap: anywhere; font-weight: 600; }
+.team-home { text-align: end; }
+.score-value { font-size: 1.5rem; white-space: nowrap; }
+.score-meta { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center; justify-content: center; color: var(--muted); }
+
+.status { display: inline-block; padding: .05rem .6rem; border: 1px solid var(--ink); border-radius: 1rem; font-weight: 600; font-size: .95rem; background: #ffffff; color: var(--ink); }
+.status-live { border-color: var(--live); color: var(--live); }
+.status-scheduled { border-color: var(--accent); color: var(--accent); }
+.status-finished { border-color: var(--muted); color: var(--muted); }
+
+.empty { padding: 1rem; background: var(--card); border: 1px dashed var(--line); border-radius: .5rem; }
+
+@media (prefers-reduced-motion: no-preference) {
+    button { transition: background-color .15s; }
+}
+
+/* Saisie de l'arbitre : un formulaire par action, des boutons larges pour le doigt comme pour le clavier. */
+.panel { margin-block: 1rem; }
+.panel h2 { font-size: 1.2rem; margin: 1.25rem 0 .5rem; }
+.action-group { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
+.action-group form { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; margin: 0; }
+.action-group button { min-block-size: 2.75rem; overflow-wrap: anywhere; }
+.hint { color: var(--muted); font-size: .95rem; }
+.journal { margin: 0; padding-inline-start: 1.5rem; }
+.journal li { margin-bottom: .35rem; display: flex; flex-wrap: wrap; gap: 0 .75rem; }
+.journal-referee { font-weight: 600; }
+.journal-score { white-space: nowrap; }
+
+/* Le direct : la source Mercure n'a rien à montrer ; l'état de la connexion est du texte, écrit par le contrôleur « live ».
+   La pastille est décorative (texte alternatif vide) : le texte dit déjà tout, la couleur n'est jamais seule. */
+turbo-mercure-stream-source { display: none; }
+.live-status { margin: .5rem 0; color: var(--muted); font-size: .95rem; }
+.live-status:empty { display: none; }
+.live-status::before { content: "○ " / ""; }
+[data-live-state="live"] .live-status::before { content: "● " / ""; color: var(--ok-line); }
+[data-live-state="stopped"] .live-status { color: var(--err-line); font-weight: 600; }
+[data-live-state="stopped"] .live-status::before { content: "■ " / ""; }

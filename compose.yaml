@@ -1,0 +1,60 @@
+# Le « + » du dossier est refusé dans un nom de projet Compose.
+name: junior-plus-plus-nv4
+
+# Deux services seulement. Le hub Mercure n'a pas de conteneur : il est dans FrankenPHP, donc dans « app » (docker/Caddyfile).
+services:
+  app:
+    image: ${COMPOSE_PROJECT_NAME}-app
+    build: .
+    ports:
+      # 127.0.0.1 seulement : le site n'est pas joignable depuis le réseau. Le hub passe par ce port aussi (/.well-known/mercure).
+      - "127.0.0.1:${APP_PORT:-8080}:80"
+    # Caddy (le hub) ne lit pas les fichiers .env : tout ce qu'il lit doit être ici, et Symfony lit les mêmes variables.
+    environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-!ChangeMe!}@database:5432/${POSTGRES_DB:-app}?serverVersion=16&charset=utf8"
+      DEFAULT_URI: http://127.0.0.1:${APP_PORT:-8080}
+      # Publier : depuis le conteneur, vers lui-même.
+      MERCURE_URL: http://localhost/.well-known/mercure
+      # S'abonner : depuis le navigateur.
+      MERCURE_PUBLIC_URL: http://127.0.0.1:${APP_PORT:-8080}/.well-known/mercure
+      # La clé de développement est PUBLIQUE (même valeur que dans .env). En prod, docker/verifier-secrets-prod.php la refuse.
+      MERCURE_JWT_SECRET: ${MERCURE_JWT_SECRET:-cle-mercure-de-developpement-publique-ne-pas-utiliser-en-prod}
+      MERCURE_JWT_ISSUER: ${MERCURE_JWT_ISSUER:-https://localhost}
+      # Une seule variable pour Symfony ET pour le Caddyfile. En HTTP : mercure_access_token ; en HTTPS : __Secure-mercure_access_token.
+      MERCURE_COOKIE_NAME: ${MERCURE_COOKIE_NAME:-mercure_access_token}
+    healthcheck:
+      # La page de connexion : elle ne demande pas la base. La première requête en dev compile le cache, d'où le délai de départ.
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "5", "--output", "/dev/null", "http://127.0.0.1/connexion"]
+      start_period: 60s
+      start_interval: 2s
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    depends_on:
+      database:
+        condition: service_healthy
+
+###> doctrine/doctrine-bundle ###
+  database:
+    # Épinglée par digest (l'index multi-architecture) ; l'étiquette est postgres:16-alpine.
+    image: postgres@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+      # You should definitely change the password in production
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-!ChangeMe!}
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-d", "${POSTGRES_DB:-app}", "-U", "${POSTGRES_USER:-app}"]
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    volumes:
+      - database_data:/var/lib/postgresql/data:rw
+      # You may use a bind-mounted host directory instead, so that it is harder to accidentally remove the volume and lose all your data!
+      # - ./docker/db/data:/var/lib/postgresql/data:rw
+###< doctrine/doctrine-bundle ###
+
+volumes:
+###> doctrine/doctrine-bundle ###
+  database_data:
+###< doctrine/doctrine-bundle ###

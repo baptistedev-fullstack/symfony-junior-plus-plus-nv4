@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=../schema.json
+framework:
+    http_client:
+        scoped_clients:
+            # importmap:audit interroge GitHub, qui limite les requêtes anonymes par adresse IP.
+            # La CI partage la sienne : elle s'identifie avec GITHUB_TOKEN. Sans cette variable, la requête reste anonyme.
+            # Ce client n'est utilisé que si config/services.yaml le donne à AssetMapper (asset_mapper.http_client) : AssetMapperTokenTest.
+            github_advisories.client:
+                scope: 'https://api\.github\.com/advisories'
+                auth_bearer: '%env(default::GITHUB_TOKEN)%'
+            # Le hub Mercure. Il est appelé sous le verrou du match : un hub lent ne doit pas faire attendre longtemps les autres
+            # saisies de ce match. « timeout » : silence maximal d'une réponse ; « max_duration » : durée maximale d'une requête.
+            # Les deux messages d'une saisie se partagent « max_duration » (src/Live/BudgetedHttpClient.php le réduit pour le second).
+            # Les valeurs viennent de config/services.yaml : une seule source.
+            mercure.client:
+                scope: 'https?://.*'
+                timeout: '%app.mercure.timeout%'
+                max_duration: '%app.mercure.max_duration%'

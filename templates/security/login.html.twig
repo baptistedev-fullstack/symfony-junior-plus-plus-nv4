@@ -1,0 +1,27 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Connexion - Scores en direct{% endblock %}
+
+{% block body %}
+    <h1>Connexion</h1>
+
+    <form method="post" action="{{ path('app_login') }}">
+        {% if error %}
+            <ul class="form-errors" role="alert">
+                <li><span class="error-label">Erreur :</span> {{ error.messageKey|trans(error.messageData, 'security') }}</li>
+            </ul>
+        {% endif %}
+
+        <div class="field">
+            <label for="username">Adresse email</label>
+            <input type="email" id="username" name="_username" value="{{ last_username }}" autocomplete="username" required>
+        </div>
+        <div class="field">
+            <label for="password">Mot de passe</label>
+            <input type="password" id="password" name="_password" autocomplete="current-password" required>
+        </div>
+
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('authenticate') }}">
+        <button type="submit">Se connecter</button>
+    </form>
+{% endblock %}

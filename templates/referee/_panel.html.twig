@@ -1,0 +1,66 @@
+{# Rendu aussi hors requête, puis envoyé à tous les arbitres : rien ici ne lit app, la session, l'utilisateur ni un jeton propre
+   à une session. Le jeton « score » est sans état : le même pour tous. Reçoit « game » et « entries ». #}
+{% set id = game.id %}
+{% set labels = {
+    'demarrer': 'Démarrer le match',
+    'but-domicile': 'But pour ' ~ game.homeTeam,
+    'but-exterieur': 'But pour ' ~ game.awayTeam,
+    'corriger-domicile': 'Retirer un but à ' ~ game.homeTeam,
+    'corriger-exterieur': 'Retirer un but à ' ~ game.awayTeam,
+    'terminer': 'Terminer le match',
+} %}
+{% set groups = [
+    {title: 'Début', actions: ['demarrer']},
+    {title: 'Buts', actions: ['but-domicile', 'but-exterieur']},
+    {title: 'Corrections', actions: ['corriger-domicile', 'corriger-exterieur']},
+    {title: 'Fin du match', actions: ['terminer']},
+] %}
+<div id="panel-{{ id }}" data-version="{{ game.version }}" class="panel">
+    <h2>Saisie</h2>
+
+    {% set shown = 0 %}
+    {% for group in groups %}
+        {% set permitted = [] %}
+        {% for value in group.actions %}
+            {% if game.allows(enum('App\\Game\\ScoreAction').from(value)) %}
+                {% set permitted = permitted|merge([value]) %}
+            {% endif %}
+        {% endfor %}
+        {% if permitted %}
+            {% set shown = shown + 1 %}
+            <div class="action-group" role="group" aria-label="{{ group.title }}">
+                {% for value in permitted %}
+                    <form id="{{ value }}-{{ id }}" method="post" action="{{ path('app_referee_action', {id: id, action: value}) }}">
+                        <input type="hidden" name="version" value="{{ game.version }}">
+                        <input type="hidden" name="_token" value="{{ csrf_token('score') }}">
+                        {% if value == 'terminer' %}
+                            <button type="submit" aria-describedby="terminer-hint-{{ id }}">{{ labels[value] }}</button>
+                            <span class="hint" id="terminer-hint-{{ id }}">Définitif : un match terminé ne peut plus être modifié.</span>
+                        {% else %}
+                            <button type="submit">{{ labels[value] }}</button>
+                        {% endif %}
+                    </form>
+                {% endfor %}
+            </div>
+        {% endif %}
+    {% endfor %}
+    {% if not shown %}
+        <p class="empty">Ce match est terminé : plus aucune saisie n'est possible.</p>
+    {% endif %}
+
+    <h2>Journal (arbitres seulement)</h2>
+    {% if entries %}
+        <ol class="journal">
+            {% for entry in entries %}
+                <li>
+                    <time datetime="{{ entry.occurredAt|date('c') }}">{{ entry.occurredAt|date('d/m H:i') }}</time>
+                    <span class="journal-referee">{{ entry.referee.displayName }}</span>
+                    <span class="journal-action">{{ entry.action.label }}</span>
+                    <span class="journal-score">{{ entry.homeScoreBefore }} - {{ entry.awayScoreBefore }} → {{ entry.homeScoreAfter }} - {{ entry.awayScoreAfter }}</span>
+                </li>
+            {% endfor %}
+        </ol>
+    {% else %}
+        <p class="empty">Aucune saisie pour le moment.</p>
+    {% endif %}
+</div>

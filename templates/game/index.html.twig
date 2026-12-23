@@ -1,0 +1,22 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Scores en direct{% endblock %}
+
+{% block body %}
+    <h1>Scores en direct</h1>
+
+    {{ include('live/_source.html.twig', {stateUrl: path('app_game_index_state')}) }}
+
+    {% if games %}
+        <ul class="games">
+            {% for game in games %}
+                <li class="game">
+                    {{ include('game/_score.html.twig') }}
+                    <p class="game-link"><a href="{{ path('app_game_show', {id: game.id}) }}">Voir le match <span class="visually-hidden">{{ game.homeTeam }} contre {{ game.awayTeam }}</span></a></p>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="empty">Aucun match n'est prévu pour le moment.</p>
+    {% endif %}
+{% endblock %}
