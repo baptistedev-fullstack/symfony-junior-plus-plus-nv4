@@ -96,7 +96,7 @@ jobs:
         run: php bin/console importmap:install
 
       - name: Linter la configuration YAML
-        run: php bin/console lint:yaml config
+        run: php bin/console lint:yaml config --parse-tags
 
       - name: Linter les gabarits Twig
         run: php bin/console lint:twig templates
