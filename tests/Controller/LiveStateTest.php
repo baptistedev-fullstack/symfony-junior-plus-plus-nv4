@@ -3,6 +3,7 @@
 namespace App\Tests\Controller;
 
 use App\Entity\Game;
+use App\Live\Delivery;
 use App\Live\GameTopics;
 use App\Live\LivePublisher;
 use App\Tests\Support\GameWebTestCase;
@@ -46,7 +47,7 @@ class LiveStateTest extends GameWebTestCase
         $publisher = static::getContainer()->get(LivePublisher::class);
         $expected = '';
         foreach ($this->entityManager->getRepository(Game::class)->findBy([], ['kickoffAt' => 'ASC', 'id' => 'ASC']) as $game) {
-            $this->assertTrue($publisher->publish($game));
+            $this->assertSame(Delivery::Complete, $publisher->publish($game));
             $expected .= HubProbe::$updates[0]->getData();
             HubProbe::reset();
         }

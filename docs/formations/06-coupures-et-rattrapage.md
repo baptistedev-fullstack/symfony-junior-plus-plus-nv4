@@ -53,7 +53,7 @@ Un cas voisin : un rattrapage **dépassé par une coupure** (il part, puis le fl
 
 L'arbitre clique. Le score est **enregistré**. Mais le hub refuse le message (clé fausse), ne répond pas, ou le réseau interne tombe. Le serveur ne peut pas dire à tous les spectateurs que le score a changé.
 
-**Ce qui se passe :** la saisie n'est pas annulée. La page de l'arbitre dit « Score enregistré, mais les spectateurs n'ont pas pu être prévenus. » ; une ligne va au journal (le sujet, la raison, jamais le jeton). Mesuré avec un vrai hub qui refuse la clé : la saisie répond en 0,02 s. Avec un hub qui ne répond pas, la saisie dure 3,03 s, **jamais plus** : les deux messages se partagent un budget de 3 s ([la fiche 7](07-deux-arbitres.md#la-borne-de-3-secondes)).
+**Ce qui se passe :** la saisie n'est pas annulée. La page de l'arbitre dit « Score enregistré, mais les spectateurs n'ont pas pu être prévenus. » (si seul le panneau privé n'est pas parti, elle dit que ce sont les autres arbitres, voir [Delivery](../../src/Live/Delivery.php)) ; une ligne va au journal (le sujet, la raison, jamais le jeton). Mesuré avec un vrai hub qui refuse la clé : la saisie répond en 0,02 s. Avec un hub qui ne répond pas, la saisie dure 3,03 s, **jamais plus** : les deux messages se partagent un budget de 3 s ([la fiche 7](07-deux-arbitres.md#la-borne-de-3-secondes)).
 
 **Le remède :** les spectateurs ne sont pas prévenus par le flux, mais la page redemande l'état **toutes les minutes** quand elle est visible (le « filet »), et tout de suite quand un onglet caché redevient visible. Un score faux dure donc **une minute au plus**.
 

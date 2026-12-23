@@ -14,7 +14,7 @@ use Twig\Environment;
  * Publie sur le hub ce qu'une saisie vient de changer : le score pour tout le monde, le panneau de saisie pour les arbitres.
  *
  * À appeler APRÈS l'enregistrement en base et sous le verrou du match : les messages partent dans l'ordre des versions,
- * et le score publié est déjà écrit. Un échec du hub ne fait jamais perdre le score : il est écrit au journal, et publish() rend false.
+ * et le score publié est déjà écrit. Un échec du hub ne fait jamais perdre le score : il est écrit au journal, et publish() dit ce qui manque.
  */
 final readonly class LivePublisher
 {
@@ -28,9 +28,9 @@ final readonly class LivePublisher
     }
 
     /**
-     * @return bool true si les deux messages sont partis ; false si l'un des deux au moins a échoué (les deux sont toujours essayés)
+     * Les deux messages sont toujours essayés, même si le premier échoue.
      */
-    public function publish(Game $game): bool
+    public function publish(Game $game): Delivery
     {
         $id = (int) $game->getId();
         $this->budget->start();
@@ -38,7 +38,11 @@ final readonly class LivePublisher
         $score = $this->send([GameTopics::game($id), GameTopics::ALL], false, static fn (Environment $twig): string => $twig->render('live/score.stream.html.twig', ['game' => $game]));
         $panel = $this->send([GameTopics::refereeing($id)], true, fn (Environment $twig): string => $twig->render('live/panel.stream.html.twig', ['game' => $game, 'entries' => $this->entries->findLatest($game)]));
 
-        return $score && $panel;
+        return match (true) {
+            !$score => Delivery::ScoreMissing,
+            !$panel => Delivery::ScoreOnly,
+            default => Delivery::Complete,
+        };
     }
 
     /**

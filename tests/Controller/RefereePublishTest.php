@@ -108,6 +108,23 @@ class RefereePublishTest extends GameWebTestCase
         $this->assertSame((string) ($version + 1), $crawler->filter('#panel-'.$id)->attr('data-version'));
     }
 
+    public function testAPanelFailureAloneDoesNotSayThatTheSpectatorsWereNotTold(): void
+    {
+        $id = $this->gameId('Lyon', 'Nantes');
+        // Le second message est le panneau : le score, lui, est parti.
+        HubProbe::failWith(new RuntimeException('Failed to send an update.'), 2);
+        $this->client->loginUser($this->member('karim@example.com'));
+        $form = $this->client->request('GET', '/arbitre/matchs/'.$id)->filter('#but-domicile-'.$id)->form();
+
+        $this->client->submit($form);
+
+        $this->assertCount(1, HubProbe::$updates);
+        $this->assertFalse(HubProbe::$updates[0]->isPrivate());
+        $this->client->followRedirect();
+        $this->assertSelectorTextContains('.flash-warning[role="alert"]', 'Score enregistré et envoyé aux spectateurs, mais les autres arbitres n\'ont pas pu être prévenus.');
+        $this->assertSelectorTextContains('.flash-success', '3 - 1');
+    }
+
     public function testNothingIsPublishedForARefusedAction(): void
     {
         $id = $this->gameId('Lyon', 'Nantes');

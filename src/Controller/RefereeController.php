@@ -6,6 +6,7 @@ use App\Entity\Game;
 use App\Game\ScoreAction;
 use App\Game\Scorekeeper;
 use App\Game\ScoreRefused;
+use App\Live\Delivery;
 use App\Live\GameTopics;
 use App\Live\LivePublisher;
 use App\Live\TurboStreamResponse;
@@ -114,8 +115,13 @@ final class RefereeController extends AbstractController
                 $entry->getAwayScoreAfter(),
             ));
             // Après l'enregistrement : le score est déjà en base quand le hub le reçoit. Un refus ne publie rien.
-            if (!$publisher->publish($entry->getGame())) {
-                $this->addFlash('warning', 'Score enregistré, mais les spectateurs n\'ont pas pu être prévenus.');
+            $warning = match ($publisher->publish($entry->getGame())) {
+                Delivery::Complete => null,
+                Delivery::ScoreOnly => 'Score enregistré et envoyé aux spectateurs, mais les autres arbitres n\'ont pas pu être prévenus.',
+                Delivery::ScoreMissing => 'Score enregistré, mais les spectateurs n\'ont pas pu être prévenus.',
+            };
+            if (null !== $warning) {
+                $this->addFlash('warning', $warning);
             }
         } catch (ScoreRefused $refused) {
             // Après une course perdue, l'EntityManager est fermé : on ne fait rien d'autre que rediriger.

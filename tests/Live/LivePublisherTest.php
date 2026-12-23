@@ -5,6 +5,7 @@ namespace App\Tests\Live;
 use App\DataFixtures\AppFixtures;
 use App\Entity\Game;
 use App\Entity\Member;
+use App\Live\Delivery;
 use App\Live\GameTopics;
 use App\Live\HubBudget;
 use App\Live\LivePublisher;
@@ -52,7 +53,7 @@ class LivePublisherTest extends KernelTestCase
         $id = (int) $game->getId();
         $version = $game->getVersion();
 
-        $this->assertTrue($this->publisher->publish($game));
+        $this->assertSame(Delivery::Complete, $this->publisher->publish($game));
 
         $this->assertCount(2, HubProbe::$updates);
         [$score, $panel] = HubProbe::$updates;
@@ -83,7 +84,7 @@ class LivePublisherTest extends KernelTestCase
 
         foreach ($games as $game) {
             HubProbe::reset();
-            $this->assertTrue($this->publisher->publish($game));
+            $this->assertSame(Delivery::Complete, $this->publisher->publish($game));
             $public = HubProbe::$updates[0]->getData();
             $this->assertFalse(HubProbe::$updates[0]->isPrivate());
             foreach ($members as $member) {
@@ -107,7 +108,7 @@ class LivePublisherTest extends KernelTestCase
         $game = $this->entityManager->getRepository(Game::class)->find($id);
         $this->assertInstanceOf(Game::class, $game);
 
-        $this->assertTrue($this->publisher->publish($game));
+        $this->assertSame(Delivery::Complete, $this->publisher->publish($game));
 
         foreach (HubProbe::$updates as $update) {
             $data = $update->getData();
@@ -120,23 +121,23 @@ class LivePublisherTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{?int, int}>
+     * @return iterable<string, array{?int, int, Delivery}>
      */
     public static function failures(): iterable
     {
-        yield 'le premier message échoue' => [1, 1];
-        yield 'le second échoue' => [2, 1];
-        yield 'les deux échouent' => [null, 0];
+        yield 'le premier message échoue' => [1, 1, Delivery::ScoreMissing];
+        yield 'le second échoue' => [2, 1, Delivery::ScoreOnly];
+        yield 'les deux échouent' => [null, 0, Delivery::ScoreMissing];
     }
 
     #[DataProvider('failures')]
-    public function testAHubFailureOfOneMessageDoesNotStopTheOtherAndGivesFalse(?int $failingCall, int $received): void
+    public function testAHubFailureOfOneMessageDoesNotStopTheOtherAndIsReported(?int $failingCall, int $received, Delivery $expected): void
     {
         HubProbe::failWith(new RuntimeException('Failed to send an update.'), $failingCall);
 
-        $published = $this->publisher->publish($this->game('Lyon', 'Nantes'));
+        $delivery = $this->publisher->publish($this->game('Lyon', 'Nantes'));
 
-        $this->assertFalse($published);
+        $this->assertSame($expected, $delivery);
         $this->assertSame(2, HubProbe::$calls, 'Les deux messages sont essayés.');
         $this->assertCount($received, HubProbe::$updates);
     }
@@ -147,7 +148,7 @@ class LivePublisherTest extends KernelTestCase
             HubProbe::reset();
             HubProbe::failWith($failure);
 
-            $this->assertFalse($this->publisher->publish($this->game('Lyon', 'Nantes')), $failure::class);
+            $this->assertSame(Delivery::ScoreMissing, $this->publisher->publish($this->game('Lyon', 'Nantes')), $failure::class);
             $this->assertSame(2, HubProbe::$calls);
         }
     }
@@ -158,7 +159,7 @@ class LivePublisherTest extends KernelTestCase
         $publisher = $this->publisherWith($logger, $this->probeHub());
         HubProbe::failWith(new RuntimeException('Failed to send an update.'));
 
-        $this->assertFalse($publisher->publish($this->game('Lyon', 'Nantes')));
+        $this->assertSame(Delivery::ScoreMissing, $publisher->publish($this->game('Lyon', 'Nantes')));
 
         $this->assertCount(2, $logger->records);
         foreach ($logger->records as [$level, $message, $context]) {
@@ -207,7 +208,7 @@ class LivePublisherTest extends KernelTestCase
         $hub = new Hub('http://localhost/.well-known/mercure', $realHub->getProvider(), null, null, $client);
         $logger = $this->recordingLogger();
 
-        $this->assertFalse($this->publisherWith($logger, $hub)->publish($this->game('Lyon', 'Nantes')));
+        $this->assertSame(Delivery::ScoreMissing, $this->publisherWith($logger, $hub)->publish($this->game('Lyon', 'Nantes')));
 
         $this->assertCount(2, $sent, 'Les deux messages sont essayés, avec un vrai jeton.');
         $token = (string) $realHub->getProvider()->getJwt();
@@ -231,7 +232,7 @@ class LivePublisherTest extends KernelTestCase
         ));
         $logger = $this->recordingLogger();
 
-        $this->assertFalse($this->publisherWith($logger, new Hub('http://localhost/.well-known/mercure', $realHub->getProvider(), null, null, $client))->publish($this->game('Lyon', 'Nantes')));
+        $this->assertSame(Delivery::ScoreMissing, $this->publisherWith($logger, new Hub('http://localhost/.well-known/mercure', $realHub->getProvider(), null, null, $client))->publish($this->game('Lyon', 'Nantes')));
 
         $this->assertCount(2, $logger->records);
         foreach ($logger->records as [, , $context]) {
@@ -248,7 +249,7 @@ class LivePublisherTest extends KernelTestCase
         HubProbe::before(function () use ($budget): void {
             $this->assertEqualsWithDelta(3.0, $budget->remaining(), 0.5);
         });
-        $this->assertTrue($publisher->publish($this->game('Lyon', 'Nantes')));
+        $this->assertSame(Delivery::Complete, $publisher->publish($this->game('Lyon', 'Nantes')));
         $this->assertSame(2, HubProbe::$calls);
     }
 

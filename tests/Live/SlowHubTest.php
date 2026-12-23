@@ -75,7 +75,7 @@ class SlowHubTest extends GameWebTestCase
         $this->assertSame(2, $this->requestsSeenByTheHub());
         $this->assertSame(['3', '1'], $this->score($id));
         $this->client->followRedirect();
-        $this->assertSelectorTextContains('.flash-warning', 'les spectateurs n\'ont pas pu être prévenus');
+        $this->assertSelectorTextContains('.flash-warning', 'envoyé aux spectateurs, mais les autres arbitres n\'ont pas pu être prévenus');
     }
 
     public function testAHubThatAnswersDropByDropIsCutAtTheTotalBudget(): void

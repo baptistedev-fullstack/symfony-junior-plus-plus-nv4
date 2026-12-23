@@ -65,6 +65,7 @@ Les dossiers `vendor/`, `var/`, `drivers/`, `assets/vendor/` et les fichiers `.e
 | [src/Game/ScoreRefused.php](../src/Game/ScoreRefused.php) | Le refus d'une saisie, avec le message à montrer à l'arbitre |
 | [src/Live/GameTopics.php](../src/Live/GameTopics.php) | Les sujets Mercure : trois noms, un seul endroit ([fiche 2](formations/02-sse-et-mercure.md)) |
 | [src/Live/LivePublisher.php](../src/Live/LivePublisher.php) | Publie le score (public) et le panneau (privé) après une saisie, sans jamais faire perdre le score |
+| [src/Live/Delivery.php](../src/Live/Delivery.php) | Ce qui est parti au hub : tout, le score seul, ou pas le score. L'avertissement de l'arbitre en dépend |
 | [src/Live/HubBudget.php](../src/Live/HubBudget.php), [BudgetedHttpClient.php](../src/Live/BudgetedHttpClient.php) | Le temps total des deux messages : trois secondes au plus |
 | [src/Live/TurboStreamResponse.php](../src/Live/TurboStreamResponse.php) | La réponse des adresses d'état : des fragments, jamais gardés en cache |
 | [src/Controller/GameController.php](../src/Controller/GameController.php) | Les pages publiques (liste, match) et leurs adresses d'état |
