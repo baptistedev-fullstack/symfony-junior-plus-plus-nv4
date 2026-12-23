@@ -7,7 +7,7 @@
    Rien n'est écrit ici sur l'état de la connexion : sans JavaScript, la page ne prétend pas être en direct. Le texte vient du contrôleur. #}
 <div class="live"
      data-controller="live"
-     data-action="turbo:before-stream-render@document->live#guardVersion turbo:before-cache@document->live#hideFromCache visibilitychange@document->live#visibilityChanged click@document->live#ignoreRepeatedSend:capture"
+     data-action="turbo:before-stream-render@document->live#guardVersion turbo:before-cache@document->live#hideFromCache visibilitychange@document->live#visibilityChanged click@document->live#ignoreRepeatedSend:capture turbo:submit-start@document->live#sendStarted turbo:submit-end@document->live#sendEnded"
      data-live-state-url-value="{{ stateUrl }}"
      data-live-give-up-after-value="30000"
      data-live-lost-after-value="5000"

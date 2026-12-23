@@ -57,6 +57,56 @@ final class DoubleSendTest extends E2ETestCase
     }
 
     /**
+     * Une rafale pendant un envoi lent. Le bouton est désactivé jusqu'à la réponse, et Chrome n'émet alors aucun « click » : la garde
+     * doit compter son délai depuis la fin de l'envoi, sinon le premier clic qui la suit marque un but.
+     */
+    #[TestWith(['lost', 400])]
+    #[TestWith(['lost', 1000])]
+    #[TestWith(['live', 400])]
+    #[TestWith(['live', 1000])]
+    public function testABurstDuringASlowSendCountsOneGoal(string $state, int $latency): void
+    {
+        $id = $this->gameId('Lyon', 'Nantes');
+        $karim = $this->openPanel($id, $state);
+        $this->scoreOnce($karim, $id, '3 - 1');
+        $this->slowDown($karim, $latency);
+
+        $this->clickRepeatedly($karim, "#but-domicile-$id button", 300, 12);
+
+        $this->assertOneMoreGoal($karim, $id, 4, "Une rafale avec $latency ms de latence");
+        $this->scoreOnce($karim, $id, '5 - 1');
+    }
+
+    /**
+     * Quitter la page pendant un envoi ne doit pas bloquer la saisie au retour : la page suivante garde les mêmes modules JavaScript.
+     * Au retour arrière, Turbo affiche aussitôt sa copie de la page publique : c'est le départ le plus rapide.
+     */
+    #[TestWith(["document.querySelector('main a[href^=\"/matchs/\"]').click()"])]
+    #[TestWith(['history.back()'])]
+    public function testLeavingDuringASendDoesNotBlockTheNextPanel(string $leave): void
+    {
+        $id = $this->gameId('Lyon', 'Nantes');
+        $karim = $this->referee('karim@example.com');
+        $this->visit($karim, "/matchs/$id");
+        $this->waitForLive($karim);
+        $this->markPage($karim);
+        $this->openPanelWithTurbo($karim, $id);
+        $this->slowDown($karim, 1500);
+        $this->click($karim, "#but-domicile-$id button");
+        $this->waitFor(fn (): bool => true === $karim->executeScript("return !!document.querySelector('form[aria-busy=true]')"), 'l\'envoi en cours');
+
+        $karim->executeScript($leave);
+        $this->waitFor(fn (): bool => "/matchs/$id" === parse_url($karim->getCurrentURL(), \PHP_URL_PATH), 'la page publique');
+        $this->slowDown($karim, 0);
+        $this->openPanelWithTurbo($karim, $id);
+        $this->waitForNextGesture();
+        $this->assertTrue($this->neverReloaded($karim), 'Un vrai rechargement viderait les modules : le test ne prouverait rien.');
+
+        $goals = (int) $this->serverScore($id);
+        $this->scoreOnce($karim, $id, ++$goals.' - 1');
+    }
+
+    /**
      * La touche Entrée répétée. Turbo désactive le bouton pendant l'envoi, et Chrome retire alors le focus : les frappes suivantes se
      * perdent, avec ou sans garde. Le test rend le focus au bouton, pour que la garde soit seule à protéger.
      */
@@ -117,6 +167,13 @@ final class DoubleSendTest extends E2ETestCase
         $this->waitFor(fn (): bool => $state === $this->liveState($karim), "l'état « $state » de la page");
 
         return $karim;
+    }
+
+    /** Le panneau, par une visite Turbo : la fenêtre et les modules JavaScript restent. */
+    private function openPanelWithTurbo(Client $client, int $id): void
+    {
+        $client->executeScript('Turbo.visit(arguments[0])', ["/arbitre/matchs/$id"]);
+        $this->waitFor(fn (): bool => 'live' === $this->liveState($client) && true === $client->executeScript("return !!document.querySelector('.panel')"), 'le panneau');
     }
 
     /** Un clic voulu : la page confirme le score attendu. Rend la main quand la saisie suivante sera un autre geste. */

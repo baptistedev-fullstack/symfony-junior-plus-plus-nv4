@@ -38,10 +38,12 @@ const NOTICES = {
 };
 // Le premier délai, nul, ne sert qu'à la première connexion de la page : rien n'a été coupé, aucune raison d'attendre.
 const RETRY_DELAYS = [0, 1000, 2000, 4000, 8000, 15000];
-// Deux clics de saisie à moins de SAME_GESTURE ms sont un seul geste. L'instant du dernier est gardé ici, et non dans le contrôleur :
-// après une saisie, Turbo remplace la page, donc le contrôleur, parfois entre les deux clics d'un double clic.
+// Un clic de saisie à moins de SAME_GESTURE ms du précédent, ou de la fin du dernier envoi, est le même geste. Ces deux valeurs sont
+// gardées ici, et non dans le contrôleur : après une saisie, Turbo remplace la page, donc le contrôleur, parfois entre les deux clics
+// d'un double clic.
 const SAME_GESTURE = 700;
 let lastSendAt = -Infinity;
+let sending = null; // L'envoi de saisie en cours (FormSubmission de Turbo), ou null.
 
 /* stimulusFetch: 'lazy' */
 export default class extends Controller {
@@ -121,10 +123,25 @@ export default class extends Controller {
         if (!event.target.closest('.panel button')) {
             return;
         }
-        if (event.timeStamp - lastSendAt < SAME_GESTURE) {
+        if (sending || event.timeStamp - lastSendAt < SAME_GESTURE) {
             event.preventDefault();
         }
         lastSendAt = event.timeStamp;
+    }
+
+    // Pendant l'envoi, Turbo désactive le bouton, qui n'émet alors plus aucun « click » : une rafale continuerait sans que la garde la
+    // voie. Le délai repart donc de la fin de l'envoi.
+    sendStarted({ detail: { formSubmission } }) {
+        if (formSubmission.formElement.closest('.panel')) {
+            sending = formSubmission;
+        }
+    }
+
+    sendEnded({ detail: { formSubmission } }) {
+        if (formSubmission === sending) {
+            sending = null;
+            lastSendAt = performance.now();
+        }
     }
 
     visibilityChanged() {
