@@ -24,6 +24,7 @@ Quelques exemples de ce que ce niveau a trouvé **seulement** dans un navigateur
 - La copie gardée par Turbo pour le bouton retour affichait « En direct » avant que le flux s'ouvre. Le test de ce cas a échoué dix fois sur dix avant la correction, et a réussi vingt fois sur vingt après (mesuré pendant la construction).
 - Un rattrapage qui échoue après une session expirée laissait la page dire « Score en direct » avec un mauvais score.
 - Deux rattrapages qui se chevauchent oubliaient le retour de la session.
+- Un double clic sur « But pour Lyon » comptait deux buts, alors qu'un test PHPUnit disait le contraire ([la fiche 7](07-deux-arbitres.md#le-double-clic-que-la-version-ne-voit-pas)).
 
 ## Où le voir dans ce projet
 
@@ -37,7 +38,7 @@ vendor/bin/bdi detect drivers
 symfony php bin/phpunit --testsuite e2e
 ```
 
-Mesuré ici, la suite passe, en 1 min 53 s environ. Elle a aussi passé cinq fois de suite dans un ordre aléatoire (mesuré pendant la construction), et avec un processeur de Chrome ralenti six fois (`E2E_CPU_SLOWDOWN=6`).
+Mesuré ici, la suite passe, en 3 min 5 s environ. Avant l'ajout de DoubleSendTest, elle a passé cinq fois de suite dans un ordre aléatoire (mesuré pendant la construction). Elle passe aussi avec un processeur de Chrome ralenti six fois (`E2E_CPU_SLOWDOWN=6`).
 
 `bdi` (`dbrekelmans/bdi`) télécharge le `chromedriver` de la version de Chrome installée : un pilote d'une autre version majeure fait échouer le démarrage de la session. `vendor/bin/bdi detect drivers` détecte les navigateurs installés (Chrome et Firefox) ; la CI utilise `vendor/bin/bdi browser:google-chrome --os=linux drivers`, qui ne regarde que Chrome et échoue s'il n'installe rien.
 
@@ -105,6 +106,8 @@ On ne croit pas un test qu'on n'a pas vu échouer. Pour chaque protection du con
 | La garde de version | `testALateMessageNeverLowersTheScore` (les scores affichés ne sont plus `2 - 1`, `3 - 1`, `4 - 1`) |
 | `turbo:before-cache` **et** l'effacement de `disconnect()` | `testTheBackButtonNeverLeavesAnOldScore` (« La page a dit « En direct » avec l'ancien score ») |
 | `turbo:before-cache` **seul** | aucun : `disconnect()` couvre le même cas |
+| La garde du double clic (`ignoreRepeatedSend()`) | les sept essais de [DoubleSendTest](../../tests/E2E/DoubleSendTest.php) (5 - 1 au lieu de 4 - 1) |
+| La règle « un clic ignoré relance le délai » | `testABurstOfClicksCountsOneGoal` et `testRepeatedEnterCountsOneGoal` |
 | `#[Lock]` du contrôleur | quatre tests PHPUnit ([la fiche 7](07-deux-arbitres.md#sans-lock-ce-qui-casse-et-ce-qui-tient)) |
 
 Les deux lignes sur le cache sont un résultat honnête : deux protections se recouvrent, et aucun test n'échoue quand on n'en retire qu'une. Le filet ne distingue pas la redondance d'une protection inutile ; c'est noté, pas corrigé.

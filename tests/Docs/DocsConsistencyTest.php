@@ -515,6 +515,11 @@ final class DocsConsistencyTest extends KernelTestCase
         self::assertStringContainsString(sprintf('`app.mercure.timeout` = %s s', str_replace('.', ',', (string) $services['app.mercure.timeout'])), $budget);
         self::assertStringContainsString(sprintf('`app.mercure.max_duration` = %s s', str_replace('.', ',', (string) $services['app.mercure.max_duration'])), $budget);
 
+        // Le délai qui sépare deux saisies, dans la fiche 7 et dans les limites du README.
+        $gesture = self::firstMatch('/const SAME_GESTURE = (\d+);/', $this->read('assets/controllers/live_controller.js'));
+        self::assertStringContainsString(sprintf('`SAME_GESTURE` = %s ms', $gesture[1]), $budget);
+        self::assertStringContainsString(sprintf('Deux saisies voulues à moins de %s ms', $gesture[1]), $this->read('README.md'));
+
         $private = $this->read('docs/formations/05-canal-prive.md');
         foreach (['app.mercure.cookie_lifetime', 'app.live.renew_after', 'app.live.renew_limit'] as $name) {
             self::assertStringContainsString(

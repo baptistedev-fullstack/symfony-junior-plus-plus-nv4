@@ -38,6 +38,10 @@ const NOTICES = {
 };
 // Le premier délai, nul, ne sert qu'à la première connexion de la page : rien n'a été coupé, aucune raison d'attendre.
 const RETRY_DELAYS = [0, 1000, 2000, 4000, 8000, 15000];
+// Deux clics de saisie à moins de SAME_GESTURE ms sont un seul geste. L'instant du dernier est gardé ici, et non dans le contrôleur :
+// après une saisie, Turbo remplace la page, donc le contrôleur, parfois entre les deux clics d'un double clic.
+const SAME_GESTURE = 700;
+let lastSendAt = -Infinity;
 
 /* stimulusFetch: 'lazy' */
 export default class extends Controller {
@@ -108,6 +112,19 @@ export default class extends Controller {
 
     guardVersion(event) {
         skipIfStale(event);
+    }
+
+    // Un double clic compterait deux buts : le panneau a déjà la nouvelle version au second clic, et le serveur l'accepterait. Un envoi
+    // ignoré relance le délai, sinon une rafale finirait par en laisser passer un autre. On écoute « click » (Entrée et Espace en font
+    // un aussi) et non « submit » : son timeStamp est l'instant du geste, même si la page, occupée, le traite plus tard.
+    ignoreRepeatedSend(event) {
+        if (!event.target.closest('.panel button')) {
+            return;
+        }
+        if (event.timeStamp - lastSendAt < SAME_GESTURE) {
+            event.preventDefault();
+        }
+        lastSendAt = event.timeStamp;
     }
 
     visibilityChanged() {

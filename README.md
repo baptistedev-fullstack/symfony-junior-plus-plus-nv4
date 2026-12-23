@@ -85,7 +85,7 @@ vendor/bin/bdi detect drivers
 symfony php bin/phpunit --testsuite e2e
 ```
 
-`bdi detect` installe le `chromedriver` dans `drivers/`. La suite dure environ deux minutes et **recharge les données du site à chaque test** : ne la lancez pas contre un site dont les données comptent : elles sont effacées. Elle refuse de viser une autre machine que `127.0.0.1` ou `localhost`. Voir [la fiche 8](docs/formations/08-tester-un-vrai-navigateur.md).
+`bdi detect` installe le `chromedriver` dans `drivers/`. La suite dure environ trois minutes et **recharge les données du site à chaque test** : ne la lancez pas contre un site dont les données comptent : elles sont effacées. Elle refuse de viser une autre machine que `127.0.0.1` ou `localhost`. Voir [la fiche 8](docs/formations/08-tester-un-vrai-navigateur.md).
 
 ### Arrêter
 
@@ -211,6 +211,7 @@ Elles sont assumées à ce niveau. Chacune renvoie à l'endroit où elle est exp
 **Les deux arbitres :**
 
 - **Un but d'un collègue, affiché juste avant le clic, compte deux fois si l'arbitre clique.** La page de l'arbitre est à jour (score, journal, et formulaire avec la nouvelle version) : le clic est donc accepté. Si l'arbitre voulait saisir le même but que son collègue, il est compté deux fois. Le verrou et la version protègent d'un écran périmé, pas d'une intention en double. Voir [la fiche 7](docs/formations/07-deux-arbitres.md#le-but-du-collègue-juste-avant-le-clic).
+- **Deux saisies voulues à moins de 700 ms l'une de l'autre comptent pour une.** La page ignore le second clic, pour qu'un double clic ne marque pas deux buts. Sans JavaScript, cette garde n'existe pas, et un double clic peut compter deux buts (essayé). Voir [la fiche 7](docs/formations/07-deux-arbitres.md#le-double-clic-que-la-version-ne-voit-pas).
 - **Un seul serveur.** Le hub est local (aucun historique, mémoire du processus) et le verrou est un `flock` (il ne se partage pas entre machines). Plusieurs conteneurs `app` auraient chacun leur hub et leur verrou. Voir [la fiche 3](docs/formations/03-le-hub-dans-frankenphp.md#un-seul-serveur) et [la fiche 7](docs/formations/07-deux-arbitres.md#le-verrou-avec-flock).
 - **Le jeton CSRF est vérifié par l'origine de la requête** : si le navigateur n'envoie pas `Sec-Fetch-Site` (les navigateurs récents l'envoient en HTTPS), la vérification compare `Origin` à l'adresse que Symfony voit : derrière un proxy qui réécrit l'hôte ou le schéma, elle peut alors refuser des saisies valides (déduit du code, aucun proxy essayé). Voir [la fiche 7](docs/formations/07-deux-arbitres.md#le-jeton-csrf-derrière-un-proxy).
 

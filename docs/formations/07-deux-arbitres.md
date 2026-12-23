@@ -64,7 +64,7 @@ Parce que les deux protègent de choses différentes, et il faut regarder ce qui
 - **Dix saisies simultanées de la même version, de dix sessions : toujours un seul but, une seule ligne de journal, un seul message reçu par un abonné, et dix réponses 303.** Mesuré deux fois sans le verrou, une fois avec : même résultat. C'est la **version** qui refuse les neuf autres.
 - **Quinze paires de saisies simultanées de la même version** : quinze fois un accepté et un refusé, avec le verrou comme sans.
 
-**Conclusion honnête :** ce qui empêche le double but, c'est la version, pas le verrou. Retirer le contrôle de la version vue, le verrou restant en place, fait échouer l'étape 4 du script (mesuré pendant la construction, comme le retrait des deux) ; retirer seulement le verrou fait échouer ses vérifications d'attente, pas le décompte des buts. Ce que le verrou apporte, c'est **l'ordre** :
+**Conclusion honnête :** ce qui empêche le double but de deux envois de la **même version**, c'est la version, pas le verrou. Retirer le contrôle de la version vue, le verrou restant en place, fait échouer l'étape 4 du script (mesuré pendant la construction, comme le retrait des deux) ; retirer seulement le verrou fait échouer ses vérifications d'attente, pas le décompte des buts. Ce que le verrou apporte, c'est **l'ordre** :
 
 - les saisies d'un même match passent **l'une après l'autre**, au lieu de se chevaucher dans PHP ;
 - la publication se fait pendant qu'il est tenu, donc les messages partent **dans l'ordre des versions**. Sans lui, la saisie qui finit d'écrire en second pourrait publier en premier. La page rattrape cela avec sa garde de version ([la fiche 4](04-turbo-streams-pour-tous.md#data-version)) : le message en retard est ignoré. Le verrou rend l'ordre vrai à la source, la garde le rend inoffensif chez le spectateur. C'est déduit du code et des tests ci-dessus, pas essayé avec un hub lent.
@@ -126,6 +126,31 @@ Si Léa voulait saisir le **même** but que Karim (elle l'a vu dans le stade en 
 
 Ce que l'on peut faire, et ce que le projet fait : la page de Léa montre aussitôt la ligne du journal de Karim, et le bouton « Retirer un but à Lyon » est là pour corriger. Un arbitre qui sait que son collègue saisit les buts évite de saisir le même. C'est une règle de métier, pas de code. (Le cas **inverse**, un écran vraiment périmé, est celui que la version refuse : [testTwoRefereesClickingTogetherCountOneGoal](../../tests/E2E/RefereeLiveTest.php) coupe le direct de Léa, Karim saisit, Léa clique : elle est refusée et voit « Le score a changé entre-temps : il est maintenant de 3 - 1 ».)
 
+## Le double clic, que la version ne voit pas
+
+Karim double-clique sur « But pour Lyon ». Un geste, une intention, deux envois. On s'attend à ce que la version refuse le second, puisqu'il porte la version d'avant le but. **C'est faux dès que la page est rapide**, et ce projet a eu ce défaut jusqu'à sa revue finale : le score passait de 3 - 1 à 5 - 1.
+
+Mesuré dans un vrai Chrome, sur un clic de Karim :
+
+| Instant | Ce qui se passe |
+|---|---|
+| 0 ms | Premier clic : le formulaire part avec la version 8, et Turbo désactive le bouton |
+| 17 à 21 ms | Les messages du hub arrivent (la publication part avant la réponse) : `morph` remet le bouton en service, et écrit **la version 9** dans le formulaire |
+| 50 ms | La page redirigée remplace la page, elle aussi à la version 9 |
+| 60 à 300 ms | Second clic : il porte la version 9, qui est l'actuelle. Le serveur l'accepte |
+
+La version Doctrine n'y peut rien : elle répond à « cet écran est-il périmé ? », et l'écran **est** à jour. C'est le direct lui-même, en rafraîchissant le formulaire, qui rend le second clic valable. Le défaut existe aussi sans flux, par la page redirigée. Sur « Démarrer le match », c'est pire : le panneau change sous la souris, et le second clic tombe sur « But pour Bordeaux ».
+
+**La correction est dans la page**, seul endroit qui voit le geste. [`ignoreRepeatedSend()`](../../assets/controllers/live_controller.js) ignore un clic de saisie à moins de `SAME_GESTURE` = 700 ms du précédent. Trois choix à comprendre :
+
+- **L'instant est gardé dans le module JavaScript**, pas dans le contrôleur : la page, et donc le contrôleur, sont remplacés entre les deux clics. Le module, lui, reste tant qu'il n'y a pas de vrai rechargement.
+- **Un clic ignoré relance le délai.** Sinon, une rafale de clics ou de frappes marquerait un but toutes les 700 ms. (Dans Chrome, une touche Entrée maintenue s'arrête déjà d'elle-même : le bouton désactivé pendant l'envoi perd le focus. La garde n'en dépend pas.) Le prix : il faut une vraie pause de 700 ms avant la saisie suivante.
+- **Le délai se mesure sur `click`, pas sur `submit`.** L'instant d'un `click` (`timeStamp`) est celui du geste ; celui d'un `submit` est le moment où la page le traite, plus tard si elle est occupée. Entrée et Espace sur un bouton font aussi un `click`.
+
+**Ce que cela ne couvre pas : une page sans JavaScript.** Il n'y a alors aucune garde. Essayé dans Chrome, JavaScript coupé, sur la machine locale : à 30 ms d'écart, le second envoi porte l'ancienne version et il est refusé ; de 60 à 300 ms, la page redirigée est déjà là, et le double clic compte deux buts. Le bouton « Retirer un but » corrige. La version ne protège que du **même** formulaire envoyé deux fois ([testTheSameFormSentTwiceCountsOnce](../../tests/Controller/RefereePageTest.php)).
+
+**Pourquoi aucun test ne l'avait vu ?** Le test PHPUnit renvoyait l'ancien formulaire, ce qu'un vrai navigateur ne fait pas, et les tests de navigateurs cliquaient une seule fois. Un piège de plus : au **premier** but de la page, le défaut ne se voit pas, car le message « Enregistré » apparaît et décale les boutons. [DoubleSendTest](../../tests/E2E/DoubleSendTest.php) marque donc un but d'abord, puis double-clique vraiment.
+
 ## Le jeton CSRF derrière un proxy
 
 Les saisies sont des `POST`, donc protégées contre les requêtes envoyées par un autre site (CSRF). Le projet utilise le jeton **sans état** de Symfony : il n'est pas stocké en session. Le champ `_token` ne vaut qu'un texte fixe, `csrf-token`, et **c'est l'origine de la requête qui décide**. Symfony lit d'abord `Sec-Fetch-Site` s'il est là ; sinon il compare l'en-tête `Origin` (ou `Referer`) à l'adresse du site.
@@ -151,6 +176,7 @@ Cela explique pourquoi le gabarit peut être le même pour tous les arbitres : u
 | La version et `allows()` | [src/Entity/Game.php](../../src/Entity/Game.php) |
 | Le journal | [src/Entity/ScoreEntry.php](../../src/Entity/ScoreEntry.php) |
 | Le budget de temps | [src/Live/HubBudget.php](../../src/Live/HubBudget.php) |
+| La garde du double clic | [assets/controllers/live_controller.js](../../assets/controllers/live_controller.js), [tests/E2E/DoubleSendTest.php](../../tests/E2E/DoubleSendTest.php) |
 | Le test avec deux vrais processus | [tests/Game/ScorekeeperConcurrencyTest.php](../../tests/Game/ScorekeeperConcurrencyTest.php) |
 | Le test du verrou | [tests/Controller/RefereeLockedSubmitTest.php](../../tests/Controller/RefereeLockedSubmitTest.php) |
 
@@ -171,7 +197,7 @@ composer require symfony/lock
 
 ## À retenir
 
-- La **version** refuse l'écran périmé et le double enregistrement. Le **verrou** met les saisies d'un match en file et garde l'ordre des messages. L'un sans l'autre ne fait pas le même travail.
+- La **version** refuse un écran périmé, donc le même formulaire envoyé deux fois. Elle ne refuse pas un double clic quand la page s'est mise à jour entre les deux : c'est la page qui l'ignore. Le **verrou** met les saisies d'un match en file et garde l'ordre des messages. Chacun fait un travail que les autres ne font pas.
 - Avec `flock`, le `ttl` de `#[Lock]` est sans effet, et l'attente n'a pas de limite propre : la borne vient du budget de la publication (3 s).
 - Une saisie qui attend le verrou occupe un fil PHP.
 - Ce qu'aucun verrou ne fait : savoir si deux clics désignent le même but.

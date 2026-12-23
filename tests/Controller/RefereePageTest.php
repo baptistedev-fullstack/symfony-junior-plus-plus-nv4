@@ -253,7 +253,7 @@ class RefereePageTest extends GameWebTestCase
         $this->assertSame($entries, $this->entryCount($id));
     }
 
-    public function testDoubleSubmitCountsOnce(): void
+    public function testTheSameFormSentTwiceCountsOnce(): void
     {
         $id = $this->gameId('Lyon', 'Nantes');
         $version = $this->version($id);
@@ -262,7 +262,8 @@ class RefereePageTest extends GameWebTestCase
         $crawler = $this->client->request('GET', '/arbitre/matchs/'.$id);
         $form = $crawler->filter('#but-domicile-'.$id)->form();
 
-        // Le même formulaire, donc la même version, envoyé deux fois (double clic, rechargement du navigateur).
+        // Le même formulaire, donc la même version, envoyé deux fois (un renvoi). Ce n'est PAS un double clic : dans un
+        // navigateur, la page est déjà à jour au second clic, qui porte la nouvelle version. Celui-là est dans DoubleSendTest.
         $this->client->submit($form);
         $this->assertResponseRedirects('/arbitre/matchs/'.$id, 303);
         $this->client->submit($form);

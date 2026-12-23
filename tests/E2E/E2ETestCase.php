@@ -4,7 +4,9 @@ namespace App\Tests\E2E;
 
 use App\DataFixtures\AppFixtures;
 use Facebook\WebDriver\Chrome\ChromeDevToolsDriver;
+use Facebook\WebDriver\Remote\DriverCommand;
 use Facebook\WebDriver\Remote\RemoteWebDriver;
+use Facebook\WebDriver\WebDriverKeys;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Filesystem\Filesystem;
@@ -307,6 +309,54 @@ abstract class E2ETestCase extends TestCase
     protected function click(Client $client, string $selector): void
     {
         $client->getCrawler()->filter($selector)->click();
+    }
+
+    /**
+     * Plusieurs vrais clics au même endroit de l'écran, séparés de $gap millisecondes. C'est la main de quelqu'un qui double-clique :
+     * la souris ne suit pas le bouton si la page change entre deux clics. chromedriver tient lui-même les délais.
+     */
+    protected function clickRepeatedly(Client $client, string $selector, int $gap, int $times = 2): void
+    {
+        $center = $client->executeScript(<<<'JS'
+            const button = document.querySelector(arguments[0]);
+            button.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+            const box = button.getBoundingClientRect();
+
+            return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+            JS, [$selector]);
+        $this->assertIsArray($center);
+        $actions = [['type' => 'pointerMove', 'duration' => 0, 'origin' => 'viewport'] + $center];
+        for ($click = 1; $click <= $times; ++$click) {
+            array_push($actions, ['type' => 'pointerDown', 'button' => 0], ['type' => 'pointerUp', 'button' => 0], ['type' => 'pause', 'duration' => $gap]);
+        }
+
+        $this->perform($client, ['type' => 'pointer', 'id' => 'mouse', 'parameters' => ['pointerType' => 'mouse'], 'actions' => $actions]);
+    }
+
+    /** La touche Entrée frappée plusieurs fois sur un bouton, à $gap millisecondes d'écart. */
+    protected function pressEnterRepeatedly(Client $client, string $selector, int $gap, int $times = 2): void
+    {
+        $client->executeScript('document.querySelector(arguments[0]).focus()', [$selector]);
+        $actions = [];
+        for ($stroke = 1; $stroke <= $times; ++$stroke) {
+            array_push($actions, ['type' => 'keyDown', 'value' => WebDriverKeys::ENTER], ['type' => 'keyUp', 'value' => WebDriverKeys::ENTER], ['type' => 'pause', 'duration' => $gap]);
+        }
+
+        $this->perform($client, ['type' => 'key', 'id' => 'keyboard', 'actions' => $actions]);
+    }
+
+    /**
+     * Les gestes du protocole WebDriver, envoyés d'un bloc : un appel par clic ajouterait un délai que le test ne choisit pas.
+     *
+     * @param array<string, mixed> $source
+     */
+    private function perform(Client $client, array $source): void
+    {
+        $driver = $client->getWebDriver();
+        if (!$driver instanceof RemoteWebDriver) {
+            $this->fail('Ce pilote ne sait pas envoyer une suite de gestes.');
+        }
+        $driver->execute(DriverCommand::ACTIONS, ['actions' => [$source]]);
     }
 
     /** Un but écrit directement en base : aucun message n'est publié, comme si le hub avait refusé le message ou l'avait perdu. */
