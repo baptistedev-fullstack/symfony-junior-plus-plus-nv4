@@ -67,7 +67,7 @@ Le cookie est posé pour le chemin `/.well-known/mercure` seulement, avec `httpo
 
 ## Le motif d'adresse
 
-Le troisième sujet du jeton est un **motif** : `https://scores.example/matchs/:id/arbitrage` avec `match_type: urlpattern`. `:id` vaut **un seul segment** (sans `/`) : le motif couvre `…/matchs/1/arbitrage` et `…/matchs/2/arbitrage`, mais ni `…/matchs/1/autre` ni `…/matchs/1/arbitrage/plus`. C'est la syntaxe URL Pattern (le protocole Mercure 1.0 la prévoit).
+Le premier sujet du jeton est un **motif** : `https://scores.example/matchs/:id/arbitrage` avec `match_type: urlpattern`. `:id` vaut **un seul segment** (sans `/`) : le motif couvre `…/matchs/1/arbitrage` et `…/matchs/2/arbitrage`, mais ni `…/matchs/1/autre` ni `…/matchs/1/arbitrage/plus`. C'est la syntaxe URL Pattern (le protocole Mercure 1.0 la prévoit).
 
 Pourquoi un motif, alors que la page ajoute déjà les deux sujets du match qu'elle montre ? Parce que **le cookie est unique par navigateur** : un seul cookie pour `/.well-known/mercure`. Un arbitre ouvre un second onglet sur un autre match, ou revient en arrière vers un autre match : la page suivante pose un **nouveau** cookie, qui remplace l'ancien. Sans le motif, le premier match se reconnecterait (le hub ferme chaque flux au bout de neuf minutes environ) avec un jeton qui ne couvre plus son panneau. Avec lui, chaque jeton donne droit à **tous** les panneaux d'arbitrage. Cela ne donne rien de plus à un arbitre : tous les arbitres peuvent saisir tous les matchs.
 
@@ -100,7 +100,7 @@ Note : la session est aussi par hôte. Connecté sur `localhost`, vous ne l'ête
 
 ## Expiration et renouvellement
 
-Le jeton dure une heure (`mercure.default_cookie_lifetime: 3600`, le paramètre `app.mercure.cookie_lifetime`), et le cookie aussi. Que se passe-t-il à l'expiration ? Le navigateur cesse d'envoyer le cookie. Le flux déjà ouvert continue ; à sa prochaine ouverture (le hub ferme chaque flux au bout de neuf minutes environ), le hub ne voit plus de jeton : l'abonné devient **anonyme**, et le panneau privé ne vient plus. Silencieusement.
+Le jeton dure une heure (`mercure.default_cookie_lifetime: 3600`, le paramètre `app.mercure.cookie_lifetime`), et le cookie aussi. Que se passe-t-il à l'expiration ? Deux choses. Le hub **ferme** le flux d'un abonné au plus tard à l'échéance de son jeton (mesuré sur l'image du projet, avec des jetons de 15 et de 40 s : flux fermés à 7 s et à 31 s, donc avant `exp` ; avec un jeton d'une heure, le flux est resté ouvert). Et le navigateur cesse d'envoyer le cookie. Le flux se rouvre alors (le hub ferme de toute façon chaque flux au bout de neuf minutes environ), et le hub ne voit plus de jeton : l'abonné devient **anonyme**, et le panneau privé ne vient plus. Silencieusement.
 
 La page de l'arbitre évite ce cas : elle **se recharge avant**. Trois chiffres, dans [config/services.yaml](../../config/services.yaml) :
 
@@ -116,7 +116,8 @@ Détails que le code règle :
 
 - À l'échéance, la page **redemande d'abord l'état au serveur** (`/etat`) ; la visite ne part que s'il a répondu. Sans serveur, recharger remplacerait la page par une page d'erreur.
 - Si la session de l'arbitre a expiré entre-temps, la visite renverrait à la page de connexion : la page ne recharge pas, elle l'affiche (« Votre session a expiré », avec un lien « Se reconnecter ») et garde le score public à jour.
-- Une saisie en cours n'est pas interrompue : le rechargement attend, jusqu'à `renew_limit`.
+- Une saisie en cours n'est pas interrompue : le rechargement attend, jusqu'à `renew_limit`. Une saisie « en cours » veut dire qu'un champ ou un bouton du `main` a le focus, ou qu'une requête est en cours. Au-delà de `renew_limit`, la page se recharge même ainsi : la visite remplace le corps de la page, et le focus est perdu (déduit du code de `renewal.js`, non essayé). Cela peut donc arriver une fois par heure à un arbitre qui n'a pas quitté un bouton depuis 55 minutes.
+- La page de l'arbitre n'est jamais gardée par Turbo (`turbo_exempts_page_from_cache()`) : un retour arrière la recharge au lieu d'en montrer une copie avec un ancien cookie.
 
 Vérifié dans un vrai navigateur par [testThePageRenewsItsTokenBeforeItExpires](../../tests/E2E/RefereeLiveTest.php), avec des délais raccourcis par la page de test.
 
@@ -128,14 +129,14 @@ Se déconnecter efface le cookie : le bundle le fait par défaut (`clear_cookie_
 Set-Cookie: mercure_access_token=deleted; expires=…; Max-Age=0; path=/.well-known/mercure; httponly; samesite=strict
 ```
 
-Ce que cela **ne** fait **pas** : un flux déjà ouvert reste ouvert, et un jeton déjà copié reste valable jusqu'à son expiration. Le CHANGELOG du bundle le dit lui-même. Le hub ne vérifie le jeton qu'à l'abonnement. Voir les limites ci-dessous.
+Ce que cela **ne** fait **pas** : un flux déjà ouvert reste ouvert, et un jeton déjà copié reste valable jusqu'à son expiration. Le CHANGELOG du bundle le dit lui-même. Le hub lit le jeton à l'abonnement : il y relève l'échéance, pour fermer le flux à `exp`, mais il ne regarde pas si le cookie a été effacé depuis. Voir les limites ci-dessous.
 
 ## Les limites du canal privé
 
 - **Un jeton reste valable une heure au plus après le retrait du rôle d'arbitre.** Le rôle est contrôlé à chaque requête vers `/arbitre` (le retrait y est immédiat, déduit du code), mais le jeton déjà émis ne dépend plus du rôle : il porte ses droits jusqu'à `exp`.
-- **Un flux déjà ouvert reste ouvert après la déconnexion**, jusqu'à ce que le hub le ferme (neuf minutes environ), puis il ne se rouvre plus avec les droits privés (le cookie est effacé).
-- **Un jeton volé** (copié du cookie) donne accès au panneau et au journal une heure. `httponly` empêche le JavaScript de la page de le lire, et la durée courte limite les dégâts. Des jetons plus courts demandent un renouvellement plus fréquent.
-- **Un cookie refusé par le hub bloque aussi les sujets publics.** Un jeton invalide (signé avec une autre clé, expiré, illisible) fait répondre **401**, même pour un sujet public (essayé avec trois jetons, et un 200 sans cookie). Après un changement de `MERCURE_JWT_SECRET`, le cookie d'un navigateur qui l'a reçu avant n'ouvre plus aucun flux, public ou privé. Une page qui ne repose pas de cookie (la page publique d'un match) ne le remplace pas. Une page de l'arbitre en pose un neuf, une déconnexion efface l'ancien, et il expire de lui-même au bout d'une heure. Dans l'intervalle, la page garde son rattrapage périodique ([la fiche 6](06-coupures-et-rattrapage.md)). Le comportement de la page (état « Direct interrompu » après trente secondes) est déduit du code, pas essayé.
+- **Un flux déjà ouvert reste ouvert après la déconnexion**, jusqu'à ce que le hub le ferme (neuf minutes environ, ou l'échéance du jeton si elle vient avant), puis il ne se rouvre plus avec les droits privés (le cookie est effacé).
+- **Un jeton volé** (copié du cookie) donne accès aux panneaux et aux journaux de **tous** les matchs, une heure (le jeton porte le motif `…/matchs/:id/arbitrage`, voir plus haut). `httponly` empêche le JavaScript de la page de le lire, et la durée courte limite les dégâts. Des jetons plus courts demandent un renouvellement plus fréquent.
+- **Un cookie refusé par le hub bloque aussi les sujets publics.** Un jeton invalide (signé avec une autre clé, expiré, illisible) fait répondre **401**, même pour un sujet public (essayé avec trois jetons, et un 200 sans cookie). Après un changement de `MERCURE_JWT_SECRET`, le cookie d'un navigateur qui l'a reçu avant n'ouvre plus aucun flux, public ou privé. Une page qui ne repose pas de cookie (la page publique d'un match) ne le remplace pas. Une page de l'arbitre en pose un neuf, une déconnexion efface l'ancien, et il expire de lui-même au bout d'une heure. Dans l'intervalle, la page garde son rattrapage périodique ([la fiche 6](06-coupures-et-rattrapage.md)). Le comportement de la page a été essayé dans un vrai Chrome avec un cookie invalide : « Connexion perdue » après 5 s, « Direct interrompu » après 30 s, et un score changé en base est arrivé par le rattrapage périodique dans la minute suivante.
 - **Le nom des arbitres n'est jamais dans un message public** : [testASpectatorNeverReceivesTheJournal](../../tests/E2E/RefereeLiveTest.php) lit le flux d'un spectateur dans un vrai Chrome et vérifie qu'il ne reçoit ni le panneau, ni « Karim », ni le cookie.
 
 ## Où le voir dans ce projet
@@ -155,7 +156,7 @@ Ce que cela **ne** fait **pas** : un flux déjà ouvert reste ouvert, et un jeto
 1. Décodez le cookie comme ci-dessus, et retrouvez les trois sujets.
 2. Abonnez-vous avec `curl -N`, en passant le cookie (`-b mercure_access_token=<jeton>`) à `…?match=…%2Fmatchs%2F1%2Farbitrage`, puis saisissez un but : le panneau arrive, avec « Karim ». Sans le cookie : le flux s'ouvre, rien n'arrive.
 3. Modifiez un caractère de la signature du jeton et recommencez : `401`.
-4. Déconnectez-vous (formulaire du bas de page) et regardez `Set-Cookie`.
+4. Déconnectez-vous (le bouton « Se déconnecter » de l'en-tête) et regardez `Set-Cookie`.
 
 ## Commandes officielles utilisées
 
@@ -169,6 +170,6 @@ L'API `Authorization` (`setCookie()`) et les `Grant` viennent de `symfony/mercur
 
 - Un sujet privé s'abonne comme un public : c'est le hub qui filtre à l'envoi, selon le jeton.
 - Le jeton dit **ce à quoi on peut s'abonner**, pas qui l'on est. Il dure une heure, et la page se recharge avant.
-- Le hub et Symfony doivent s'accorder sur trois valeurs : la clé, l'émetteur, le nom du cookie. Une valeur qui diffère ne fait pas d'erreur : elle fait un anonyme.
+- Le hub et Symfony doivent s'accorder sur trois valeurs : la clé, l'émetteur, le nom du cookie. Un **nom de cookie** qui diffère ne fait pas d'erreur : il fait un anonyme. Une **clé** ou un **émetteur** qui diffère fait répondre 401 (même sur un sujet public).
 - Un seul cookie par navigateur : un motif plutôt qu'une liste.
 - Se déconnecter ne ferme pas un flux ouvert.

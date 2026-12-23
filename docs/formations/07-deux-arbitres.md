@@ -19,7 +19,7 @@ Trois questions se posent, et ce niveau leur donne trois réponses :
 Chaque match a un numéro de **version**, qui monte d'un cran à chaque enregistrement. Il vit à deux endroits :
 
 - **Dans le formulaire.** Chaque bouton de saisie envoie un champ caché `version` : la version que l'arbitre **voyait** quand il a cliqué ([_panel.html.twig](../../templates/referee/_panel.html.twig)).
-- **En base.** `#[ORM\Version]` demande à Doctrine d'écrire `UPDATE … WHERE id = ? AND version = ?` et d'échouer (`OptimisticLockException`) si personne n'a modifié la ligne entre-temps.
+- **En base.** `#[ORM\Version]` demande à Doctrine d'écrire `UPDATE … WHERE id = ? AND version = ?` et d'échouer (`OptimisticLockException`) si quelqu'un d'autre a modifié la ligne entre-temps.
 
 [`Scorekeeper::apply()`](../../src/Game/Scorekeeper.php) fait deux contrôles, **dans cet ordre** :
 
@@ -33,7 +33,7 @@ La version compte les **enregistrements**, pas les actions : un seul `apply()` e
 ### Le verrou
 
 ```php
-#[Route('/arbitre/matchs/{id}/{action}', name: 'app_referee_action', methods: ['POST'])]
+#[Route('/arbitre/matchs/{id}/{action}', name: 'app_referee_action', requirements: […], methods: ['POST'])]
 #[Lock('scores-game-{id}', blocking: true)]
 public function apply(string $id, ScoreAction $action, Request $request, …): RedirectResponse
 ```
@@ -69,7 +69,7 @@ Parce que les deux protègent de choses différentes, et il faut regarder ce qui
 - les saisies d'un même match passent **l'une après l'autre**, au lieu de se chevaucher dans PHP ;
 - la publication se fait pendant qu'il est tenu, donc les messages partent **dans l'ordre des versions**. Sans lui, la saisie qui finit d'écrire en second pourrait publier en premier. La page rattrape cela avec sa garde de version ([la fiche 4](04-turbo-streams-pour-tous.md#data-version)) : le message en retard est ignoré. Le verrou rend l'ordre vrai à la source, la garde le rend inoffensif chez le spectateur. C'est déduit du code et des tests ci-dessus, pas essayé avec un hub lent.
 
-On peut aussi s'en passer ? On pourrait, avec la garde seule. Le verrou garde sa place pour une raison simple : l'ordre ne dépend plus du client, et un autre abonné (une application, un script) qui ne connaît pas `data-version` reçoit les messages dans le bon ordre.
+Peut-on s'en passer ? Avec la garde seule, oui pour la page. Le verrou garde sa place pour une raison : l'ordre ne dépend plus du client, et un autre abonné (une application, un script) qui ne connaît pas `data-version` reçoit les messages dans le bon ordre.
 
 ## Le verrou avec `flock`
 
@@ -109,7 +109,7 @@ Une saisie ne doit pas durer ce que dure un hub qui ne répond plus. Le projet f
 | `app.mercure.timeout` = 2 s | Une requête au hub est abandonnée après 2 s **sans rien recevoir** | [services.yaml](../../config/services.yaml), [BudgetedHttpClient](../../src/Live/BudgetedHttpClient.php) |
 | `app.mercure.max_duration` = 3 s | Les **deux messages ensemble** ne dépassent pas 3 s au total | [HubBudget](../../src/Live/HubBudget.php) |
 
-Le second message utilise ce qui reste du premier : si le premier a pris 3 s, le second n'attend plus. Mesuré avec un vrai hub muet (il accepte la connexion et ne répond jamais) : **3,03 à 3,04 s** par saisie, et jusqu'à 4 s sans le budget partagé (2 s par message). Avec un hub qui répond, la saisie dure de 17 à 25 ms ; avec une clé fausse (le hub répond tout de suite 401), 0,02 s. Deux matchs saisis ensemble sur un hub muet : 3,06 s en tout, car leurs verrous sont distincts.
+Le second message utilise ce qui reste du premier. Devant un hub muet, le premier est coupé à 2 s (le délai sans rien recevoir), et il reste 1 s au second : 3 s en tout. Si le premier avait pris les 3 s, le second ne partirait pas. Mesuré avec un vrai hub muet (il accepte la connexion et ne répond jamais) : **3,03 à 3,04 s** par saisie, et jusqu'à 4 s sans le budget partagé (2 s par message). Avec un hub qui répond, la saisie dure de 17 à 25 ms ; avec une clé fausse (le hub répond tout de suite 401), 0,02 s. Deux matchs saisis ensemble sur un hub muet : 3,06 s en tout, car leurs verrous sont distincts.
 
 Conséquences que le script de contrôle ([tests/verifier-direct.sh](../../tests/verifier-direct.sh), étape 7) vérifie :
 
@@ -128,7 +128,7 @@ Ce que l'on peut faire, et ce que le projet fait : la page de Léa montre aussit
 
 ## Le jeton CSRF derrière un proxy
 
-Les saisies sont des `POST`, donc protégées contre les requêtes envoyées par un autre site (CSRF). Le projet utilise le jeton **sans état** de Symfony : il n'est pas stocké en session. Le champ `_token` ne vaut qu'un texte fixe, `csrf-token`, et **c'est l'origine de la requête qui décide**. Symfony compare l'en-tête `Origin` (ou `Referer`) à l'adresse du site, ou lit `Sec-Fetch-Site`.
+Les saisies sont des `POST`, donc protégées contre les requêtes envoyées par un autre site (CSRF). Le projet utilise le jeton **sans état** de Symfony : il n'est pas stocké en session. Le champ `_token` ne vaut qu'un texte fixe, `csrf-token`, et **c'est l'origine de la requête qui décide**. Symfony lit d'abord `Sec-Fetch-Site` s'il est là ; sinon il compare l'en-tête `Origin` (ou `Referer`) à l'adresse du site.
 
 Mesuré sur la saisie, avec un jeton valide et une version juste :
 
@@ -140,7 +140,7 @@ Mesuré sur la saisie, avec un jeton valide et une version juste :
 | `Sec-Fetch-Site: cross-site` | **403** |
 | aucun des deux | **403** |
 
-Cela explique pourquoi le gabarit peut être le même pour tous les arbitres : un jeton unique, sans état ([la fiche 4](04-turbo-streams-pour-tous.md#ce-que-ces-gabarits-ne-doivent-pas-lire)). Ça explique aussi la limite : derrière un proxy ou un équilibreur qui change le schéma (HTTPS devant, HTTP derrière) ou le nom d'hôte, Symfony voit une autre adresse que celle du navigateur et **refuse des saisies valides** (403), tant que les en-têtes `X-Forwarded-*` ne sont pas déclarés de confiance (`framework.trusted_proxies`). Déduit du tableau ci-dessus ; aucun proxy n'a été essayé.
+Cela explique pourquoi le gabarit peut être le même pour tous les arbitres : un jeton unique, sans état ([la fiche 4](04-turbo-streams-pour-tous.md#ce-que-ces-gabarits-ne-doivent-pas-lire)). Ça explique aussi la limite : derrière un proxy ou un équilibreur qui change le schéma (HTTPS devant, HTTP derrière) ou le nom d'hôte, Symfony voit une autre adresse que celle du navigateur. Cela ne compte que pour les requêtes **sans** `Sec-Fetch-Site` : quand cet en-tête est présent, Symfony le lit d'abord et ignore `Origin` et l'adresse (code de `SameOriginCsrfTokenManager`, essayé : `Origin: https://…` vers un site vu en `http`, seul, est refusé ; avec `Sec-Fetch-Site: same-origin`, il est accepté). Les navigateurs récents envoient `Sec-Fetch-Site` en HTTPS : le refus de saisies valides (403) ne touche donc que les clients qui ne l'envoient pas, tant que les en-têtes `X-Forwarded-*` ne sont pas déclarés de confiance (`framework.trusted_proxies`). Aucun proxy n'a été essayé.
 
 ## Où le voir dans ce projet
 

@@ -54,7 +54,7 @@ $spectator = $this->spectator();                    // un visiteur sans compte
 $referee   = $this->referee('karim@example.com');   // un arbitre connecté, dans son propre Chrome
 ```
 
-Chaque Chrome a **son profil temporaire** (`--user-data-dir=/tmp/…`) : ni cookie, ni cache, ni historique ne passent de l'un à l'autre, et **rien n'est écrit dans votre vrai profil Chrome**. [Browser](../../tests/E2E/Browser.php) enveloppe le client et son profil : `close()` ferme Chrome **et** `chromedriver`, puis efface le profil. Un second Chrome du même arbitre dans le même test (deux onglets, mêmes cookies) se fait avec `openTab()`.
+Chaque Chrome a **son profil temporaire** (`--user-data-dir=…`, dans le dossier temporaire du système) : ni cookie, ni cache, ni historique ne passent de l'un à l'autre, et **rien n'est écrit dans votre vrai profil Chrome**. [Browser](../../tests/E2E/Browser.php) enveloppe le client et son profil : `close()` ferme Chrome **et** `chromedriver`, puis efface le profil. Un second **onglet** du même Chrome (mêmes cookies, même profil) se fait avec `openTab()` : ce n'est pas un second Chrome.
 
 ## Attendre une condition, jamais dormir
 
@@ -89,7 +89,7 @@ Une vraie erreur 500, à son tour, s'obtient en **arrêtant le conteneur de la b
 Un test qui échoue au milieu laisse derrière lui des Chrome ouverts, des profils temporaires, des conteneurs arrêtés. Le socle s'en occupe à trois niveaux :
 
 1. **`tearDown()`** capture l'écran et la console de chaque navigateur **si le test a échoué**, redémarre les services que le test a arrêtés, puis ferme chaque navigateur et efface son profil. Même si l'un de ces gestes échoue, les autres sont faits (`try … finally`).
-2. **Une fonction de fin de script** (`register_shutdown_function`) refait la même chose si PHPUnit est interrompu par un second Ctrl-C : au premier, PHPUnit laisse finir le test, donc `tearDown()` ; au second, il s'arrête aussitôt, et c'est elle qui prend le relais.
+2. **Une fonction de fin de script** (`register_shutdown_function`) refait la même chose si PHPUnit est interrompu par un second Ctrl-C : au premier, PHPUnit laisse finir le test, donc `tearDown()` ; au second, il s'arrête aussitôt, et c'est elle qui prend le relais. Avec la commande `symfony php bin/phpunit …`, un seul Ctrl-C en vaut deux, parce que `symfony php` retransmet le signal que PHP reçoit déjà du terminal (commentaire de `E2ETestCase`).
 3. **Un profil qui se remplit encore.** Un Chrome interrompu écrit encore un instant dans son profil, qui réapparaîtrait après l'effacement : `Browser` recommence jusqu'à ce qu'il ne revienne plus, trois secondes au plus.
 
 Reste ce qu'aucun filet n'attrape : un `kill -9`, ou un `SIGTERM` pendant un test qui a arrêté un service. Alors : `docker compose start app database`. La classe [Compose](../../tests/E2E/Compose.php) ne contient que `exec`, `stop`, `start` et `port` : **jamais** `down`, ni `prune`, ni `--rmi`. Et les tests **refusent** de viser un autre site que `127.0.0.1` ou `localhost`, ou un site qui n'est pas le conteneur `app` du projet Compose visé : ils effacent et réécrivent les données.

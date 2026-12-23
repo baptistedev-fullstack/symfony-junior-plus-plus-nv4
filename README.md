@@ -50,7 +50,7 @@ Tous ont le même mot de passe, `motdepasse`, réservé au développement.
 | `lea@example.com` | Léa Moreau | arbitre |
 | `nina@example.com` | Nina Petit | membre |
 
-Un visiteur sans compte voit tous les scores. Un arbitre peut en plus saisir les buts sous `/arbitre`. Nina a un compte mais pas le rôle d'arbitre : `/arbitre` lui répond 403.
+Un visiteur sans compte voit tous les scores. Un arbitre peut en plus saisir les buts sous `/arbitre`. Nina a un compte mais pas le rôle d'arbitre : `/arbitre/matchs/1` lui répond 403.
 
 Sur une base neuve, les matchs ont les numéros 1 à 5 : Lyon-Nantes (en cours, 2 - 1), Racing d'Arras & Artois - AS Saint-Étienne (en cours, 0 - 0), Marseille-Lille (terminé, 0 - 1), Bordeaux-Toulouse et Rennes-Monaco (à venir).
 
@@ -85,7 +85,7 @@ vendor/bin/bdi detect drivers
 symfony php bin/phpunit --testsuite e2e
 ```
 
-`bdi detect` installe le `chromedriver` dans `drivers/`. La suite dure environ deux minutes et **recharge les données du site à chaque test** : n'y lancez pas un site qui contient autre chose que la démonstration. Elle refuse de viser une autre machine que `127.0.0.1` ou `localhost`. Voir [la fiche 8](docs/formations/08-tester-un-vrai-navigateur.md).
+`bdi detect` installe le `chromedriver` dans `drivers/`. La suite dure environ deux minutes et **recharge les données du site à chaque test** : ne la lancez pas contre un site dont les données comptent : elles sont effacées. Elle refuse de viser une autre machine que `127.0.0.1` ou `localhost`. Voir [la fiche 8](docs/formations/08-tester-un-vrai-navigateur.md).
 
 ### Arrêter
 
@@ -196,7 +196,7 @@ Elles sont assumées à ce niveau. Chacune renvoie à l'endroit où elle est exp
 
 **Le canal privé et les sessions :**
 
-- **Un jeton privé reste valable jusqu'à une heure après le retrait du rôle d'arbitre**, et un flux déjà ouvert reste ouvert après la déconnexion : le hub ne regarde le jeton qu'à l'abonnement. Voir [la fiche 5](docs/formations/05-canal-prive.md#les-limites-du-canal-privé).
+- **Un jeton privé reste valable jusqu'à une heure après le retrait du rôle d'arbitre**, et un flux déjà ouvert reste ouvert après la déconnexion : le hub lit le jeton à l'abonnement (il en retient l'échéance, et ferme le flux à `exp`), pas à chaque message. Voir [la fiche 5](docs/formations/05-canal-prive.md#les-limites-du-canal-privé).
 - **Se déconnecter puis se reconnecter dans un autre onglet du même navigateur** efface le cookie Mercure : le premier onglet garde son flux ouvert, mais à la prochaine reconnexion du flux (neuf minutes au plus) le journal privé ne lui parvient plus que par le rattrapage périodique, avec jusqu'à une minute de retard. Un chargement d'une page de l'arbitre repose le cookie. Déduit du code, non mesuré. Voir [la fiche 6](docs/formations/06-coupures-et-rattrapage.md#les-limites-du-rattrapage).
 - **Après un changement de clé, le cookie Mercure d'un navigateur est refusé par le hub** (401, même pour un sujet public) tant qu'il n'est pas remplacé : la page ne rouvre pas son flux, dit « Direct interrompu » et ne se met à jour que par le rattrapage périodique (essayé dans un vrai Chrome avec un cookie invalide : « Connexion perdue » après 5 s, « Direct interrompu » après 30 s, puis un score changé en base est arrivé dans la minute suivante, avec le même texte « Direct interrompu »). Charger une page de l'arbitre, ou se déconnecter, remplace ou efface le cookie ; il expire de lui-même au bout d'une heure. Voir [la fiche 5](docs/formations/05-canal-prive.md#les-limites-du-canal-privé).
 - **La page de l'arbitre doit s'ouvrir sur `127.0.0.1`.** Sur un autre hôte (`localhost`), elle s'affiche sans direct. Voir [la fiche 5](docs/formations/05-canal-prive.md#le-piège-de-lhôte).
@@ -212,7 +212,7 @@ Elles sont assumées à ce niveau. Chacune renvoie à l'endroit où elle est exp
 
 - **Un but d'un collègue, affiché juste avant le clic, compte deux fois si l'arbitre clique.** La page de l'arbitre est à jour (score, journal, et formulaire avec la nouvelle version) : le clic est donc accepté. Si l'arbitre voulait saisir le même but que son collègue, il est compté deux fois. Le verrou et la version protègent d'un écran périmé, pas d'une intention en double. Voir [la fiche 7](docs/formations/07-deux-arbitres.md#le-but-du-collègue-juste-avant-le-clic).
 - **Un seul serveur.** Le hub est local (aucun historique, mémoire du processus) et le verrou est un `flock` (il ne se partage pas entre machines). Plusieurs conteneurs `app` auraient chacun leur hub et leur verrou. Voir [la fiche 3](docs/formations/03-le-hub-dans-frankenphp.md#un-seul-serveur) et [la fiche 7](docs/formations/07-deux-arbitres.md#le-verrou-avec-flock).
-- **Le jeton CSRF est vérifié par l'origine de la requête** : derrière un proxy qui réécrit l'hôte ou le schéma, la vérification peut refuser des saisies valides. Voir [la fiche 7](docs/formations/07-deux-arbitres.md#le-jeton-csrf-derrière-un-proxy).
+- **Le jeton CSRF est vérifié par l'origine de la requête** : si le navigateur n'envoie pas `Sec-Fetch-Site` (les navigateurs récents l'envoient en HTTPS), la vérification compare `Origin` à l'adresse que Symfony voit : derrière un proxy qui réécrit l'hôte ou le schéma, elle peut alors refuser des saisies valides (déduit du code, aucun proxy essayé). Voir [la fiche 7](docs/formations/07-deux-arbitres.md#le-jeton-csrf-derrière-un-proxy).
 
 **L'image et la CI :**
 

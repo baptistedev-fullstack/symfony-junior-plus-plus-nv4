@@ -63,7 +63,6 @@ Chaque ligne a été contrôlée dans le CHANGELOG du paquet (dans `vendor/`) ou
 | Les motifs d'adresse (`:id`) des abonnements Turbo | `symfony/ux-turbo` 3.6 | [la fiche 5](formations/05-canal-prive.md#le-motif-dadresse) |
 | L'option `ignore_cookie_domain_errors` | `symfony/ux-turbo` 3.7 | [ux_turbo.yaml](../config/packages/ux_turbo.yaml) |
 | La prise en charge de PHP 8.5 et de Symfony 8 | `symfony/panther` 2.3 | Les tests de navigateurs |
-| `/* stimulusFetch: 'lazy' */` reconnu dans un contrôleur | `symfony/stimulus-bundle` 3.3 | [live_controller.js](../assets/controllers/live_controller.js) |
 
 Une chose à ne pas confondre non plus : le paquet `symfony/mercure` (le composant) n'est pas dans `composer.json`. Il vient avec `symfony/mercure-bundle` et `symfony/ux-turbo`. Version installée : `symfony/mercure` 0.10.0.
 
@@ -79,7 +78,7 @@ Une chose à ne pas confondre non plus : le paquet `symfony/mercure` (le composa
 | `symfony/console` | v8.2.2 | `bin/console` |
 | `symfony/dotenv` | v8.2.2 | La lecture de `.env` |
 | `symfony/flex` | v2.12.0 | Les recettes à l'installation d'un paquet |
-| `symfony/form` | v8.2.2 | Le formulaire de connexion |
+| `symfony/form` | v8.2.2 | Installé, **non utilisé** par le code du niveau : la page de connexion est du HTML écrit à la main, traité par `form_login` |
 | `symfony/framework-bundle` | v8.2.2 | Le noyau du framework |
 | `symfony/http-client` | v8.2.2 | Le client HTTP du hub (délai, durée maximale) et celui de l'audit des paquets JavaScript |
 | `symfony/lock` | v8.2.1 | Le verrou de la saisie ([fiche 7](formations/07-deux-arbitres.md)) |
@@ -93,7 +92,7 @@ Une chose à ne pas confondre non plus : le paquet `symfony/mercure` (le composa
 | `symfony/twig-bundle` | v8.2.1 | Les gabarits |
 | `symfony/uid` | v8.2.1 | L'identifiant UUID v7 des lignes de journal |
 | `symfony/ux-turbo` | v3.9.1 | Turbo, `turbo_stream_from()`, la source Mercure |
-| `symfony/validator` | v8.2.2 | Les contraintes du formulaire de connexion |
+| `symfony/validator` | v8.2.2 | Installé, **non utilisé** par le code du niveau : aucune contrainte de validation dans `src/` |
 | `symfony/yaml` | v8.2.2 | La lecture des fichiers de configuration |
 | `twig/extra-bundle` | v3.32.0 | Les extensions de Twig regroupées |
 | `twig/intl-extra` | v3.32.0 | Les filtres de format des dates, en français |

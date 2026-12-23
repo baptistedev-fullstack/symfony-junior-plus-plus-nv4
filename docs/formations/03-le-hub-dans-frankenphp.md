@@ -163,7 +163,7 @@ FrankenPHP et son module Mercure sont déjà dans l'image `dunglas/frankenphp` :
 ## À retenir
 
 - Un hub dans FrankenPHP : un conteneur, un port, une clé. Il partage le sort du site.
-- `{$X}` est lu au chargement du fichier, `{env.X}` à l'exécution. Pour l'émetteur et le nom du cookie, seule la première marche : l'autre ne donne ni erreur ni cookie lu.
+- `{$X}` est lu au chargement du fichier, `{env.X}` à l'exécution. Pour l'émetteur et le nom du cookie, seule la première marche : l'autre ne passe pas : avec `{env.MERCURE_JWT_ISSUER}`, la publication est refusée (401) ; avec `{env.MERCURE_COOKIE_NAME}`, le cookie n'est pas lu.
 - Les abonnés n'occupent aucun fil PHP. Une saisie qui attend un verrou en occupe un.
 - `Hub` (HTTP, borné, testable) plutôt que `FrankenPhpHub` (expérimental).
 - `transport local` : pas d'historique, donc pas de nom d'arbitre sur le disque, et un rattrapage côté page.

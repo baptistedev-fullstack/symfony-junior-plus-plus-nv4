@@ -308,20 +308,20 @@ final class DocsConsistencyTest extends KernelTestCase
      */
     public function testTopicsTableMatchesGameTopics(): void
     {
-        $readme = $this->read('README.md');
-
-        $documented = [];
-        preg_match_all('/^\| `(https:\/\/[^`]+)` \| (public|privé) \|/m', $readme, $rows, \PREG_SET_ORDER);
-        foreach ($rows as [, $topic, $visibility]) {
-            $documented[$topic] = $visibility;
-        }
-
         $expected = [
             GameTopics::ALL => 'public',
             str_replace('7', '{id}', GameTopics::game(7)) => 'public',
             str_replace('7', '{id}', GameTopics::refereeing(7)) => 'privé',
         ];
-        self::assertSame($expected, $documented, 'Le tableau des sujets du README doit suivre GameTopics.');
+        // Le README et la fiche 2 recopient le même tableau.
+        foreach (['README.md', 'docs/formations/02-sse-et-mercure.md'] as $file) {
+            $documented = [];
+            preg_match_all('/^\| `(https:\/\/[^`]+)` \| (public|privé) \|/m', $this->read($file), $rows, \PREG_SET_ORDER);
+            foreach ($rows as [, $topic, $visibility]) {
+                $documented[$topic] = $visibility;
+            }
+            self::assertSame($expected, $documented, sprintf('Le tableau des sujets de %s doit suivre GameTopics.', $file));
+        }
 
         // Le motif de l'abonnement privé de la page de l'arbitre est le sujet privé, avec « :id ».
         self::assertSame(str_replace('7', ':id', GameTopics::refereeing(7)), GameTopics::REFEREEING_PATTERN);
@@ -434,6 +434,18 @@ final class DocsConsistencyTest extends KernelTestCase
             $cells = array_map('trim', explode('|', trim($row, '| ')));
             self::assertSame(0 === $entries ? 'aucune' : sprintf('%d ligne%s', $entries, $entries > 1 ? 's' : ''), 0 === $entries ? $cells[3] : explode(' (', $cells[3])[0], sprintf('Le journal de %s.', $teams));
             self::assertSame((string) (1 + $entries), $cells[4], sprintf('La version de %s.', $teams));
+
+            // L'état et le score sont ceux que donnent les étapes, jouées sur un vrai Game.
+            $game = new Game('A', 'B', new \DateTimeImmutable('2027-01-01 12:00:00 UTC'));
+            preg_match_all('/\[ScoreAction::(\w+),/', $steps, $names);
+            foreach ($names[1] as $name) {
+                $action = \constant(ScoreAction::class.'::'.$name);
+                self::assertInstanceOf(ScoreAction::class, $action);
+                $game->apply($action);
+            }
+            $label = [GameStatus::Scheduled->value => 'à venir', GameStatus::Live->value => 'en cours', GameStatus::Finished->value => 'terminé'][$game->getStatus()->value];
+            self::assertSame($label, $cells[1], sprintf('L\'état de %s.', $teams));
+            self::assertSame(GameStatus::Scheduled === $game->getStatus() ? '' : sprintf('%d - %d', $game->getHomeScore(), $game->getAwayScore()), $cells[2], sprintf('Le score de %s.', $teams));
         }
     }
 

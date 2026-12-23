@@ -59,9 +59,9 @@ L'image **contient une copie du code** : aucun dossier du dépôt n'est monté d
 docker compose up -d --build
 ```
 
-Sans `--build`, `docker compose up` réutilise l'image existante, et **le site sert l'ancien code**, sans message. Avec `--build`, Docker reconstruit à partir de la première couche qui a changé, recrée le conteneur `app`, et laisse la base. Le [Dockerfile](../Dockerfile) copie tout le dépôt (`COPY . /app`) **avant** `composer install` : la moindre modification de fichier refait donc aussi l'installation des paquets et la compilation des assets (déduit de l'ordre des instructions). Compter quelques minutes, pas quelques secondes.
+Sans `--build`, `docker compose up` réutilise l'image existante, et **le site sert l'ancien code**, sans message. Avec `--build`, Docker reconstruit à partir de la première couche qui a changé, recrée le conteneur `app`, et laisse la base. Le [Dockerfile](../Dockerfile) copie tout le dépôt (`COPY . /app`) **avant** `composer install` : la moindre modification de fichier refait donc aussi l'installation des paquets et la compilation des assets (déduit de l'ordre des instructions). Compter plus longtemps que le démarrage seul (estimation : la durée n'a pas été mesurée pour ce cas).
 
-Pourquoi ne pas monter le code ? Parce que l'image est celle de la CI et de la publication : ce qui tourne sur votre machine est ce que la CI a testé. Monter le dépôt ferait tourner autre chose. Le prix est ce rappel : un changement de code se reconstruit.
+Pourquoi ne pas monter le code ? Parce que l'image est construite depuis le même Dockerfile que celui de la CI et de la publication : ce qui tourne sur votre machine en est une autre construction, à partir des mêmes instructions (voir [ci-cd.md](ci-cd.md#la-limite-de-la-publication)). Monter le dépôt ferait tourner autre chose. Le prix est ce rappel : un changement de code se reconstruit.
 
 Deux conséquences :
 

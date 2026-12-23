@@ -62,7 +62,7 @@ data: </turbo-stream>
 
 Lisez le format : `id:` est l'identifiant du message, chaque ligne `data:` est une ligne des données, et **une ligne vide termine le message**. Les données sont le fragment `<turbo-stream>` de [la fiche 4](04-turbo-streams-pour-tous.md), tel quel.
 
-Sans le mot `-N`, `curl` n'affiche rien avant la fin du flux : c'est la raison la plus courante de croire que « rien ne se passe ».
+Gardez `-N` : il désactive le tampon de `curl`. Dans un terminal, `curl` affiche les lignes dès qu'elles arrivent (mesuré dans un pseudo-terminal : la première ligne, `:`, est apparue tout de suite) ; mais dès que la sortie va dans un fichier ou dans un tube (`curl … | grep …`), il garde ce qu'il reçoit (mesuré : la même ligne n'est apparue qu'à la fin du flux). C'est la raison la plus courante de croire que « rien ne se passe ».
 
 ## Les sujets de ce projet
 

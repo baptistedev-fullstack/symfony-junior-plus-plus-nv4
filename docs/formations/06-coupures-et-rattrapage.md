@@ -45,7 +45,7 @@ Le flux est rouvert, mais la demande d'état échoue : la base est arrêtée, le
 
 La part de hasard fait que mille pages ne reviennent pas toutes à la même seconde après une panne du serveur. Un succès remet le délai au plus petit.
 
-Prouvé par [testACatchUpAnswering500ThenOkNeverShowsAWrongScoreAsLive](../../tests/E2E/ReconnectionTest.php) : un vrai 500, obtenu en **arrêtant le conteneur de la base**, puis son retour. Le test note chaque état affiché avec son score et vérifie que « En direct » n'a jamais été écrit avec 2 - 1 quand le serveur disait 3 - 1. Si le contrôleur prend un échec pour un succès, ce test échoue (essayé).
+Prouvé par [testACatchUpAnswering500ThenOkNeverShowsAWrongScoreAsLive](../../tests/E2E/ReconnectionTest.php) : un vrai 500, obtenu en **arrêtant le conteneur de la base**, puis son retour. Le test note chaque état affiché avec son score et vérifie que « En direct » n'a pas été écrit avec 2 - 1 **après** le passage à « Connexion perdue » (le test cherche à partir de cet état, pas depuis l'écriture du but) quand le serveur disait 3 - 1. Si le contrôleur prend un échec pour un succès, ce test échoue (essayé).
 
 Un cas voisin : un rattrapage **dépassé par une coupure** (il part, puis le flux se ferme avant sa réponse). Sa réponse arrive trop tard pour compter : un nouveau rattrapage la remplace, et la page ne dit pas « En direct » sur la foi de l'ancien. [testACatchUpOvertakenByACutNeverSaysLive](../../tests/E2E/ReconnectionTest.php).
 
@@ -71,6 +71,8 @@ Le spectateur est sur le match (2 - 1, « En direct »), clique « Revenir à la
 Prouvé par [testTheBackButtonNeverLeavesAnOldScore](../../tests/E2E/LiveScoreTest.php), qui note **chaque état avec son score dans l'ordre**, y compris la copie que Turbo s'apprête à montrer, en lisant `turbo:before-render` (un observateur de mutations ne la verrait pas). Le flux met 2,5 s à s'ouvrir, et un but est écrit sans publication pendant ce temps : le bon score ne peut venir que d'un rattrapage fait **après** l'ouverture.
 
 Essayé : sans la correction de `turbo:before-cache` ni l'effacement de `disconnect()`, ce test échoue (« La page a dit « En direct » avec l'ancien score »). Retirer **une seule** des deux protections ne le fait pas échouer : elles se recouvrent, et chacune seule tient ce cas.
+
+La page de **l'arbitre** n'a pas ce problème : [show.html.twig](../../templates/referee/show.html.twig) appelle `turbo_exempts_page_from_cache()`, donc Turbo ne la garde jamais. Une copie montrée au retour arrière porterait un cookie Mercure peut-être proche de l'expiration.
 
 ## Les états du contrôleur `live`
 
@@ -106,7 +108,7 @@ stateDiagram-v2
     lost --> unavailable : rattrapage réussi, sans source
 ```
 
-Les durées sont les valeurs par défaut du contrôleur (`lostAfter` 5 000 ms, `giveUpAfter` 30 000 ms), répétées dans [_source.html.twig](../../templates/live/_source.html.twig). Un test compare ce diagramme au fichier JavaScript : les états de la table viennent de la constante `STATUS`, et chaque état d'arrivée du diagramme est un état que le code écrit.
+Les durées sont les valeurs par défaut du contrôleur (`lostAfter` 5 000 ms, `giveUpAfter` 30 000 ms), répétées dans [_source.html.twig](../../templates/live/_source.html.twig). Un test compare ce diagramme au fichier JavaScript : les états de la table viennent de la constante `STATUS`, et chaque état d'arrivée du diagramme est un état que le code écrit. Il ne contrôle pas les **départs** des flèches : une flèche fausse entre deux états qui existent passerait ; relisez-les à la main si vous changez le contrôleur.
 
 Comment le lire, en commençant par ce qui est le moins évident :
 
@@ -184,7 +186,7 @@ docker compose stop app
 docker compose start app
 ```
 
-Stimulus n'a pas de commande propre ici : le contrôleur est chargé à la demande (`/* stimulusFetch: 'lazy' */`, reconnu par `symfony/stimulus-bundle` depuis sa version 3.3).
+Stimulus n'a pas de commande propre ici : le contrôleur est chargé à la demande (`/* stimulusFetch: 'lazy' */`, directive de `symfony/stimulus-bundle`).
 
 ## À retenir
 

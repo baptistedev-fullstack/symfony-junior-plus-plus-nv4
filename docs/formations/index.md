@@ -77,7 +77,7 @@ Et si la spectatrice n'était pas connectée à l'étape 9 ? Le message est perd
 |---|---|
 | [README](../../README.md) | Démarrer, comptes de démonstration, essayer à deux fenêtres, routes, limites connues |
 | [arborescence.md](../arborescence.md) | Chaque dossier et fichier du projet |
-| [base-de-donnees.md](../base-de-donnees.md) | Les trois tables, les relations, les données de démonstration |
+| [base-de-donnees.md](../base-de-donnees.md) | Les tables, les relations, les données de démonstration |
 | [versions.md](../versions.md) | PHP, Symfony, chaque paquet, chaque image, les nouveautés vérifiées |
 | [docker.md](../docker.md) | Les conteneurs, l'ordre de démarrage, l'image de développement, le nombre de fils |
 | [ci-cd.md](../ci-cd.md) | Chaque étape de la CI, et la publication sur GHCR |

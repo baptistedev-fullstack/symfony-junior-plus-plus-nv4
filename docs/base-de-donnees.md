@@ -86,7 +86,7 @@ Ces numéros de version sont ceux d'une base neuve, mesurés après `doctrine:fi
 
 Les comptes sont ceux du [README](../README.md#les-comptes-de-démonstration).
 
-Un test, [DocsConsistencyTest](../tests/Docs/DocsConsistencyTest.php), compte les matchs et les lignes de journal des données et les compare à ce paragraphe : trois membres, cinq matchs, douze lignes de journal.
+Un test, [DocsConsistencyTest](../tests/Docs/DocsConsistencyTest.php), joue les étapes des données de démonstration et compare au tableau ci-dessus, match par match : l'état, le score, le nombre de lignes de journal et la version. Il ne compare pas les phrases qui comptent les membres et les matchs.
 
 ## Les migrations
 
