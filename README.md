@@ -246,7 +246,7 @@ Elles sont assumées à ce niveau. Chacune renvoie à l'endroit où elle est exp
 ## Navigation dans le parcours
 
 - Niveau précédent : [symfony-junior-plus-plus-nv3](https://github.com/baptistedev-fullstack/symfony-junior-plus-plus-nv3), un suivi de tickets bâti autour d'une machine à états.
-- Niveau suivant : `symfony-junior-plus-plus-nv5` (à venir).
+- Niveau suivant : [symfony-junior-plus-plus-nv5](https://github.com/baptistedev-fullstack/symfony-junior-plus-plus-nv5), un raccourcisseur d'URL, son image de production et sa surveillance.
 
 ## Licence
 
