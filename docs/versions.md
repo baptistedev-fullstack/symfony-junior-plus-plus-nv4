@@ -8,9 +8,9 @@ Pour lire une contrainte comme `8.2.*` ou `^3.8`, voir [la fiche sur Composer](h
 
 | Élément | Version | Rôle |
 |---|---|---|
-| PHP | 8.5.12 | Le langage. Version de l'image Docker, et minimum exigé par `composer.json` |
+| PHP | 8.5.14 | Le langage. Version de l'image Docker. `composer.json` exige 8.5.12 au minimum |
 | Symfony | 8.2.* | Le framework. Les composants Symfony sont limités à cette branche |
-| FrankenPHP | 1.13.5 | Le serveur web et PHP, et le hub Mercure, voir [docker.md](docker.md). L'image de base est épinglée par son digest, l'étiquette est en commentaire dans le [Dockerfile](../Dockerfile) |
+| FrankenPHP | 1.14.3 | Le serveur web et PHP, et le hub Mercure, voir [docker.md](docker.md). L'image de base est épinglée par son digest, l'étiquette est en commentaire dans le [Dockerfile](../Dockerfile) |
 | Caddy | 2.11.9 | Le serveur web sous FrankenPHP. Relevé dans l'image (`frankenphp version`), non contrôlé par le test |
 | Module Mercure de Caddy | 1.1.6 | Le hub. Relevé dans l'image, non contrôlé par le test |
 | PostgreSQL | 16 | La base, voir [base-de-donnees.md](base-de-donnees.md). Image épinglée par digest |
@@ -28,7 +28,7 @@ Une étiquette comme `postgres:16-alpine` peut être repoussée par ses auteurs 
 
 | Image | Début du digest | Étiquette d'origine | Où |
 |---|---|---|---|
-| FrankenPHP (base de l'application) | `7e73a27eb771` | `dunglas/frankenphp:1.13.5-php8.5.12-trixie` | [Dockerfile](../Dockerfile) |
+| FrankenPHP (base de l'application) | `844173728f93` | `dunglas/frankenphp:1.14.3-php8.5.14-trixie` | [Dockerfile](../Dockerfile) |
 | PostgreSQL | `20edbde7749f` | `postgres:16-alpine` | [compose.yaml](../compose.yaml) et [ci.yml](../.github/workflows/ci.yml) (le service de la CI est le même) |
 
 Le digest est celui de l'**index multi-architecture** : Docker en tire l'image qui convient à la machine (Apple Silicon ou Intel).
