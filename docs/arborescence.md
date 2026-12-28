@@ -118,3 +118,4 @@ Les dossiers `vendor/`, `var/`, `drivers/`, `assets/vendor/` et les fichiers `.e
 | [tests/verifier-envoi.sh](../tests/verifier-envoi.sh), [tests/envoyer-image.sh](../tests/envoyer-image.sh) | L'envoi de l'image avec nouvelles tentatives, et son essai avec un faux `docker` |
 | [tests/verifier-couverture.php](../tests/verifier-couverture.php) | Le seuil de couverture |
 | [tests/bootstrap.php](../tests/bootstrap.php), [tests/object-manager.php](../tests/object-manager.php) | L'amorce de PHPUnit ; le gestionnaire que PHPStan lit |
+| [tests/TrustedHostsTest.php](../tests/TrustedHostsTest.php) | Un hôte inconnu est refusé, les deux noms locaux sont acceptés |

@@ -120,3 +120,28 @@ Le site de développement ne règle rien : il garde le défaut.
 | `docker compose stop app` / `start app` | Arrêter le site et le hub (les pages en direct passent à « Connexion perdue »), puis les relancer |
 | `docker compose down` | Arrêter et supprimer les conteneurs ; la base est gardée |
 | `docker compose down -v` | …et supprimer aussi la base |
+
+## L'hôte est contrôlé
+
+Le site n'écoute que sur votre machine (`127.0.0.1`). Cela ne suffit pas : votre navigateur est aussi sur votre machine, et il ouvre des pages venues d'ailleurs.
+
+Une page piégée, sur `pirate.example`, peut changer l'adresse de son propre nom pour `127.0.0.1`. Le navigateur croit rester sur `pirate.example`, mais il parle maintenant à votre site, et la page peut lire ses réponses. Cette attaque s'appelle le **DNS rebinding**.
+
+La défense est simple. Le navigateur écrit dans l'en-tête `Host` le nom qu'il croit visiter. Le fichier [.env](../.env) donne la liste des noms acceptés, et Symfony répond par une erreur 400 à tous les autres :
+
+```dotenv
+SYMFONY_TRUSTED_HOSTS='^localhost$,^127\.0\.0\.1$'
+```
+
+Chaque nom est une expression régulière : `^` marque le début, `$` la fin, et `\.` un vrai point. Sans `^` ni `$`, `localhost.pirate.example` serait accepté. [TrustedHostsTest](../tests/TrustedHostsTest.php) l'essaie.
+
+Pour voir la différence, quand le site tourne :
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/connexion
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: pirate.example' http://127.0.0.1:8080/connexion
+```
+
+La seconde commande affiche 400. Pour servir le site sous un autre nom, ajoutez ce nom à la variable.
+
+**Une limite :** le hub Mercure est servi par Caddy, avant Symfony. Il répond donc à tous les noms. Sans jeton, il n'envoie que les scores publics.
