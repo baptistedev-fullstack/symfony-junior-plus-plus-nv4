@@ -22,6 +22,8 @@ La CI demande PHP `8.5` : elle reçoit la dernière version disponible de cette 
 
 Le protocole Mercure utilisé est la version 1.0 (`match=`, jetons au format RFC 9068) : voir [la fiche 2](formations/02-sse-et-mercure.md).
 
+**Un paquet du système n'a pas de version figée : `linux-libc-dev`.** Il vient de l'image de base et contient des fichiers du noyau Linux, utiles à la compilation. Des failles y ont été corrigées après la construction de cette image. Le `Dockerfile` installe donc la version la plus récente, celle du jour de la construction. La ligne est à retirer quand une image de base plus récente contient la correction.
+
 ## Images épinglées par digest
 
 Une étiquette comme `postgres:16-alpine` peut être repoussée par ses auteurs : le même nom donnerait alors une autre image. Un **digest** (`sha256:…`) désigne une image précise, et ne bouge pas. Deux images sont épinglées ; ce tableau donne le début de chaque digest, et le fichier le reste :
