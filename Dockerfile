@@ -15,6 +15,12 @@ LABEL org.opencontainers.image.description="Image de formation (dev), pas une im
 # intl : dates en français. zip : installation des paquets par Composer. pdo_pgsql : pilote PostgreSQL.
 RUN install-php-extensions @composer intl zip pdo_pgsql
 
+# En-têtes du noyau, venus de l'image de base : Debian en a corrigé les failles après sa construction. À retirer quand une
+# base plus récente les contient.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends --only-upgrade linux-libc-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 # Un utilisateur sans privilège, selon la documentation de FrankenPHP (« Running as a Non-Root User ») : le droit
 # d'écouter sur le port 80 donné au binaire, l'écriture dans les dossiers de Caddy et dans /app (COPY --chown ne
 # change pas le propriétaire du dossier lui-même).
