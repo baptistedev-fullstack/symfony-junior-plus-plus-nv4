@@ -24,6 +24,8 @@ Le protocole Mercure utilisé est la version 1.0 (`match=`, jetons au format RFC
 
 **Un paquet du système n'a pas de version figée : `linux-libc-dev`.** Il vient de l'image de base et contient des fichiers du noyau Linux, utiles à la compilation. Des failles y ont été corrigées après la construction de cette image. Le `Dockerfile` installe donc la version la plus récente, celle du jour de la construction. La ligne est à retirer quand une image de base plus récente contient la correction.
 
+**Des failles connues restent dans l'image de PostgreSQL.** Relevé du 2 janvier 2027, avec Trivy : des failles graves y sont signalées, alors que c'est la version la plus récente de cette image. Pour PostgreSQL, presque toutes viennent de `gosu`, un petit outil qui ne sert qu'au démarrage. Il faut attendre que leurs auteurs publient une image corrigée, puis la mettre à jour ici.
+
 ## Images épinglées par digest
 
 Une étiquette comme `postgres:16-alpine` peut être repoussée par ses auteurs : le même nom donnerait alors une autre image. Un **digest** (`sha256:…`) désigne une image précise, et ne bouge pas. Deux images sont épinglées ; ce tableau donne le début de chaque digest, et le fichier le reste :
@@ -31,7 +33,7 @@ Une étiquette comme `postgres:16-alpine` peut être repoussée par ses auteurs 
 | Image | Début du digest | Étiquette d'origine | Où |
 |---|---|---|---|
 | FrankenPHP (base de l'application) | `844173728f93` | `dunglas/frankenphp:1.14.3-php8.5.14-trixie` | [Dockerfile](../Dockerfile) |
-| PostgreSQL | `20edbde7749f` | `postgres:16-alpine` | [compose.yaml](../compose.yaml) et [ci.yml](../.github/workflows/ci.yml) (le service de la CI est le même) |
+| PostgreSQL | `e7642ac3e515` | `postgres:16-alpine` | [compose.yaml](../compose.yaml) et [ci.yml](../.github/workflows/ci.yml) (le service de la CI est le même) |
 
 Le digest est celui de l'**index multi-architecture** : Docker en tire l'image qui convient à la machine (Apple Silicon ou Intel).
 
@@ -75,27 +77,27 @@ Une chose à ne pas confondre non plus : le paquet `symfony/mercure` (le composa
 | `doctrine/doctrine-bundle` | 3.4.2 | Doctrine dans Symfony : la connexion et les services |
 | `doctrine/doctrine-migrations-bundle` | 4.0.1 | Les migrations ([base-de-donnees.md](base-de-donnees.md)) |
 | `doctrine/orm` | 3.8.0 | Les entités et la version qui refuse un écran périmé ([fiche 7](formations/07-deux-arbitres.md)) |
-| `symfony/asset-mapper` | v8.2.1 | Servir et compiler les fichiers JavaScript et CSS, sans outil de construction |
-| `symfony/clock` | v8.2.0 | L'heure injectée, donc simulable en test |
-| `symfony/console` | v8.2.2 | `bin/console` |
-| `symfony/dotenv` | v8.2.2 | La lecture de `.env` |
+| `symfony/asset-mapper` | v8.2.3 | Servir et compiler les fichiers JavaScript et CSS, sans outil de construction |
+| `symfony/clock` | v8.2.3 | L'heure injectée, donc simulable en test |
+| `symfony/console` | v8.2.3 | `bin/console` |
+| `symfony/dotenv` | v8.2.3 | La lecture de `.env` |
 | `symfony/flex` | v2.12.0 | Les recettes à l'installation d'un paquet |
-| `symfony/form` | v8.2.2 | Installé, **non utilisé** par le code du niveau : la page de connexion est du HTML écrit à la main, traité par `form_login` |
-| `symfony/framework-bundle` | v8.2.2 | Le noyau du framework |
-| `symfony/http-client` | v8.2.2 | Le client HTTP du hub (délai, durée maximale) et celui de l'audit des paquets JavaScript |
-| `symfony/lock` | v8.2.1 | Le verrou de la saisie ([fiche 7](formations/07-deux-arbitres.md)) |
+| `symfony/form` | v8.2.3 | Installé, **non utilisé** par le code du niveau : la page de connexion est du HTML écrit à la main, traité par `form_login` |
+| `symfony/framework-bundle` | v8.2.3 | Le noyau du framework |
+| `symfony/http-client` | v8.2.3 | Le client HTTP du hub (délai, durée maximale) et celui de l'audit des paquets JavaScript |
+| `symfony/lock` | v8.2.3 | Le verrou de la saisie ([fiche 7](formations/07-deux-arbitres.md)) |
 | `symfony/mercure-bundle` | v0.7.0 | Le client du hub Mercure et son réglage |
 | `symfony/monolog-bundle` | v4.1.0 | Les journaux |
-| `symfony/rate-limiter` | v8.2.1 | `login_throttling` : cinq échecs par quinze minutes |
+| `symfony/rate-limiter` | v8.2.3 | `login_throttling` : cinq échecs par quinze minutes |
 | `symfony/runtime` | v8.2.1 | Le lancement de l'application |
-| `symfony/security-bundle` | v8.2.2 | La connexion et le rôle d'arbitre |
+| `symfony/security-bundle` | v8.2.3 | La connexion et le rôle d'arbitre |
 | `symfony/stimulus-bundle` | v3.9.0 | Charger les contrôleurs Stimulus (`live`) |
-| `symfony/translation` | v8.2.2 | Les messages de sécurité en français |
-| `symfony/twig-bundle` | v8.2.1 | Les gabarits |
-| `symfony/uid` | v8.2.1 | L'identifiant UUID v7 des lignes de journal |
+| `symfony/translation` | v8.2.3 | Les messages de sécurité en français |
+| `symfony/twig-bundle` | v8.2.3 | Les gabarits |
+| `symfony/uid` | v8.2.3 | L'identifiant UUID v7 des lignes de journal |
 | `symfony/ux-turbo` | v3.9.1 | Turbo, `turbo_stream_from()`, la source Mercure |
-| `symfony/validator` | v8.2.2 | Installé, **non utilisé** par le code du niveau : aucune contrainte de validation dans `src/` |
-| `symfony/yaml` | v8.2.2 | La lecture des fichiers de configuration |
+| `symfony/validator` | v8.2.3 | Installé, **non utilisé** par le code du niveau : aucune contrainte de validation dans `src/` |
+| `symfony/yaml` | v8.2.3 | La lecture des fichiers de configuration |
 | `twig/extra-bundle` | v3.32.0 | Les extensions de Twig regroupées |
 | `twig/intl-extra` | v3.32.0 | Les filtres de format des dates, en français |
 
@@ -106,18 +108,18 @@ Une chose à ne pas confondre non plus : le paquet `symfony/mercure` (le composa
 | `dama/doctrine-test-bundle` | v8.8.0 | Chaque test s'exécute dans une transaction annulée à la fin |
 | `dbrekelmans/bdi` | 1.4.1 | Installer le `chromedriver` qui correspond au Chrome de la machine |
 | `doctrine/doctrine-fixtures-bundle` | 4.3.1 | Les données de démonstration |
-| `friendsofphp/php-cs-fixer` | v3.95.33 | Le style du code |
+| `friendsofphp/php-cs-fixer` | v3.96.2 | Le style du code |
 | `phpstan/extension-installer` | 1.4.4 | Branche les extensions de PHPStan toutes seules |
 | `phpstan/phpstan` | 2.4.1 | L'analyse statique |
 | `phpstan/phpstan-doctrine` | 2.1.10 | PHPStan qui comprend les entités et les requêtes |
 | `phpstan/phpstan-symfony` | 2.1.3 | PHPStan qui comprend le conteneur de Symfony |
-| `phpunit/phpunit` | 13.5.5 | Les tests |
-| `symfony/browser-kit` | v8.2.2 | Le client de test (`createClient()`) |
-| `symfony/css-selector` | v8.2.1 | Les sélecteurs CSS du crawler dans les tests de pages |
+| `phpunit/phpunit` | 13.5.7 | Les tests |
+| `symfony/browser-kit` | v8.2.3 | Le client de test (`createClient()`) |
+| `symfony/css-selector` | v8.2.3 | Les sélecteurs CSS du crawler dans les tests de pages |
 | `symfony/maker-bundle` | 1.68.0 | Les générateurs de code (`make:user`, `make:migration`) |
 | `symfony/panther` | v2.4.0 | Piloter un vrai Chrome depuis PHP ([fiche 8](formations/08-tester-un-vrai-navigateur.md)) |
 | `symfony/phpunit-bridge` | v8.2.1 | L'extension PHPUnit de Symfony |
-| `symfony/process` | v8.2.2 | Les tests de concurrence lancent de vrais processus PHP, et les tests de navigateurs, `docker compose` |
+| `symfony/process` | v8.2.3 | Les tests de concurrence lancent de vrais processus PHP, et les tests de navigateurs, `docker compose` |
 
 ## Comment le projet a été créé
 
