@@ -20,7 +20,7 @@ jobs:
     services:
       postgres:
         # Épinglée par digest (l'index multi-architecture) ; l'étiquette est postgres:16-alpine.
-        image: postgres@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416
+        image: postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_DB: app
           POSTGRES_USER: app
